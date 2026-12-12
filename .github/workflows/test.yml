@@ -1,0 +1,27 @@
+name: Test
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install build dependencies
+        run: >-
+          pacman -Syu --noconfirm --needed base-devel git cmake dbus
+          qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg
+          libpipewire libyuv libjpeg-turbo vulkan-icd-loader ttf-dejavu
+      - uses: actions/checkout@v4
+      - name: Create a build user
+        run: |
+          useradd -m tester
+          chown -R tester .
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
+          locale-gen
+      - name: Build and test offscreen
+        run: su tester -c 'LANG=en_US.UTF-8 dbus-run-session -- bin/test'

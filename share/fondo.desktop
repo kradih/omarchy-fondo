@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Fondo
+GenericName=Virtual Camera
+Comment=Replace your camera background with a generated scene
+Exec=fondo
+Icon=fondo
+Terminal=false
+Categories=AudioVideo;Video;
+Keywords=Webcam;Background;Camera;PipeWire;Video;
+StartupWMClass=fondo

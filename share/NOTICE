@@ -1,0 +1,9 @@
+Fondo embeds the Google MediaPipe Selfie Segmentation general model in ONNX format.
+Google / MediaPipe Authors, Apache License 2.0. The ONNX conversion comes from
+https://github.com/royshil/obs-backgroundremoval/blob/3f8bc140e1c900903596a4769d59e966740b10c7/data/models/selfie_segmentation.onnx
+https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Selfie%20Segmentation.pdf
+ONNX Runtime is copyright Microsoft Corporation, MIT. See onnxruntime/LICENSE
+and onnxruntime/ThirdPartyNotices.txt in the installed licenses directory.
+The Vulkan path uses a version converted at build time with pnnx, with the
+input and output layout conversions removed. ncnn is copyright Tencent,
+BSD 3-Clause. See ncnn-LICENSE.txt.
