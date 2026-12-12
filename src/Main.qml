@@ -309,16 +309,18 @@ ApplicationWindow {
                             color: win.subtle
                             font.pixelSize: 13
                             lineHeight: 1.2
-                            text: backend.published ? qsTr("Choose Fondo in your video app. If it is missing, share this window in Clean view.")
-                                  : backend.publishing ? qsTr("Connecting to PipeWire…")
-                                  : qsTr("Enable this to use Fondo in apps that support PipeWire cameras.")
+                            text: backend.published && backend.loopback ? qsTr("Choose Fondo Virtual Camera in Google Meet or another video app.")
+                                  : backend.published ? qsTr("Choose Fondo in a PipeWire app. For Chromium, set up v4l2loopback as described in the README.")
+                                  : backend.publishing ? qsTr("Connecting…")
+                                  : qsTr("Turn this on to use your processed video as a camera in another app.")
                         }
                         Item { Layout.fillHeight: true }
                         Label {
                             Layout.fillWidth: true
                             font.pixelSize: 12
                             color: win.subtle
-                            text: backend.published ? qsTr("PipeWire  ·  1280 × 720") : qsTr("Local preview  ·  1280 × 720")
+                            text: backend.published && backend.loopback ? qsTr("V4L2  ·  1280 × 720")
+                                  : backend.published ? qsTr("PipeWire  ·  1280 × 720") : qsTr("Local preview  ·  1280 × 720")
                         }
                     }
                 }

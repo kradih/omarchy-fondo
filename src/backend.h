@@ -26,6 +26,7 @@ class Backend : public QObject {
     Q_PROPERTY(int fps READ fps NOTIFY statusChanged)
     Q_PROPERTY(bool mirror READ mirror NOTIFY statusChanged)
     Q_PROPERTY(bool publishing READ publishing NOTIFY statusChanged)
+    Q_PROPERTY(bool loopback READ loopback NOTIFY statusChanged)
     Q_PROPERTY(bool published READ published NOTIFY statusChanged)
     Q_PROPERTY(bool generating READ generating NOTIFY statusChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY statusChanged)
@@ -46,6 +47,7 @@ public:
     int fps() const { return rate; }
     bool mirror() const { return mirrored; }
     bool publishing() const { return bool(output); }
+    bool loopback() const { return output && output->usesLoopback(); }
     bool published() const { return ready; }
     bool generating() const { return busy; }
     QString notice() const { return message; }

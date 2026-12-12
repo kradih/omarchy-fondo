@@ -131,7 +131,7 @@ void Backend::refresh() {
     selected = -1;
     for (const auto &camera : available) {
         QString label = camera.description();
-        if (label == "Fondo" || camera.id() == "fondo.video") continue;
+        if (label == "Fondo" || label.startsWith(Loopback::Name) || camera.id() == "fondo.video") continue;
         if (previous == camera.id()) selected = inputs.size();
         if (label.contains(": ")) label = label.section(": ", 0, 0).trimmed();
         if (names.contains(label)) label += QStringLiteral(" (%1)").arg(QString::fromUtf8(camera.id()));
@@ -332,12 +332,12 @@ void Backend::publish(bool enabled) {
         connect(output.get(), &VirtualCamera::failed, this, [this] {
             if (output && sender() == output.get()) {
                 publish(false);
-                report(tr("PipeWire stopped. You can still share the clean preview."));
+                report(tr("Virtual camera stopped. Check the device and try again."));
             }
         }, Qt::QueuedConnection);
         if (!output->start()) {
             output.reset();
-            message = tr("Could not connect to PipeWire. You can still share the clean preview.");
+            message = tr("Could not open the virtual camera. Check permissions and close other camera writers.");
         } else output->push(composite);
     }
     emit statusChanged();

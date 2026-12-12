@@ -2,7 +2,7 @@
 
 [![Build and test](https://github.com/kradih/omarchy-fondo/actions/workflows/test.yml/badge.svg)](https://github.com/kradih/omarchy-fondo/actions/workflows/test.yml)
 
-Replace your webcam background with a generated landscape in real time. Fondo is a native Qt Quick app for Omarchy. It can publish the result as a **720p PipeWire camera** or show a clean window for screen sharing.
+Replace your webcam background with a generated landscape in real time. Fondo is a native Qt Quick app for Omarchy. It can send 720p video to **Google Meet in Chromium** through V4L2, publish a PipeWire camera, or show a clean window for screen sharing.
 
 ![Fondo using a sample portrait, a sunset over a mountain lake, and GPU processing](docs/fondo.png)
 
@@ -17,11 +17,44 @@ If Fondo is installed, press **Super + Space**, type **Fondo**, and press **Ente
 3. Pick **Peaks**, **Aurora**, **Dunes**, or **City**. Click **New variation** to generate another version of that scene.
 4. Click **Start camera**. Check your framing and the live frame rate. To switch cameras, stop capture, select the other camera, and start again.
 
-### Use it in a call
+### Use it in Google Meet
 
-Turn on **Virtual camera** after the preview goes live. In the calling app, open the video input menu and select **Fondo**. Keep the Fondo window open during the call. Stopping capture also removes the virtual camera.
+1. [Set up the V4L2 device](#set-up-the-v4l2-device) once. You can skip this if it is already installed.
+2. Start the camera in Fondo and turn on **Virtual camera**. Check that the status reads **V4L2 · 1280 × 720**.
+3. In Google Meet, open **Settings → Video → Camera** and choose **Fondo Virtual Camera**. Leave Fondo running. If you already opened Meet, reopen the camera menu or refresh the Meet tab before joining.
 
-If Fondo is missing, reopen the app's camera menu or restart the calling app with the virtual camera already enabled. Apps that only read V4L2 devices may never list a PipeWire camera. In that case, press **F** and share the Fondo window. **Esc** brings the controls back.
+Choose your physical camera only inside Fondo. Selecting the same webcam in Meet can give a camera-unavailable error because Fondo already has it open.
+
+If the status says **PipeWire**, Fondo could not find a dedicated V4L2 device. PipeWire-aware apps may list it as **Fondo**. For screen sharing, press **F** and share the window. **Esc** brings the controls back.
+
+### Set up the V4L2 device
+
+On a stock Omarchy kernel, install [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback#readme) and the matching kernel headers. If you use another kernel, choose its headers instead.
+
+```sh
+omarchy pkg add linux-omarchy-headers v4l2loopback-dkms
+sudo modprobe v4l2loopback exclusive_caps=1 card_label="Fondo Virtual Camera"
+```
+
+The label **Fondo Virtual Camera** must match exactly. The device number can vary. With `exclusive_caps=1`, Chromium sees the device as a camera while Fondo is writing frames to it. This is expected to change when you turn the switch off.
+
+If the module is already loaded for another application, keep its existing configuration and add a separate device with this label. Passing new options to an already loaded module does not reconfigure it.
+
+To load a dedicated device on boot on a system without another loopback configuration, create these two files as root. If you have an existing configuration, merge the settings with it first.
+
+`/etc/modprobe.d/fondo.conf`
+
+```ini
+options v4l2loopback exclusive_caps=1 card_label="Fondo Virtual Camera"
+```
+
+`/etc/modules-load.d/fondo.conf`
+
+```text
+v4l2loopback
+```
+
+Run Fondo as your regular user. To check for the device, use `v4l2-ctl --list-devices` from `v4l-utils`. If the device exists but Fondo reports a permissions error, check the device ACL and make sure no other app is writing to it.
 
 ### Generate an image from a description
 
@@ -72,7 +105,7 @@ Click **Start camera**. In demo mode, the specified picture is the only input. Y
 | R | Generate another variation |
 | T | Open the text prompt |
 | M | Mirror the person in the preview and output |
-| V | Toggle the PipeWire camera |
+| V | Toggle the virtual camera |
 | F or double-click the preview | Toggle Clean view |
 | Esc | Exit Clean view or close a dialog |
 | ? | Show the shortcut list |
@@ -84,12 +117,12 @@ Fondo fits each input to a 1280 × 720 frame. [MediaPipe Selfie Segmentation](ht
 
 The processor control applies to segmentation. Fantasi manages its own model separately. Fondo initially selects the highest-rated Vulkan device reported by ncnn, or the CPU when no hardware GPU is available. If GPU inference fails, Fondo reports the error and tries the CPU. A busy GPU can be slower than the CPU. Use the live frame rate to compare.
 
-Fondo processes one frame at a time and skips new frames while busy to keep latency low. The virtual camera offers I420 video at 1280 × 720 and a nominal 30 fps. Actual frame delivery depends on the camera and system load.
+Fondo processes one frame at a time and skips new frames while busy to keep latency low. Fondo sends YUYV frames to its dedicated V4L2 loopback device. On systems without that device it publishes I420 video through PipeWire. Both outputs use 1280 × 720 at a nominal 30 fps. Actual frame delivery depends on the camera and system load.
 
 ## Privacy and limitations
 
 - Capture and virtual output start off. Fondo processes camera frames locally in memory and does not record video or audio.
-- Virtual output makes the composite available to local PipeWire clients. **From text** passes your prompt to Fantasi. Camera frames stay out of that request.
+- Virtual output makes the composite available to local apps with camera access. **From text** passes your prompt to Fantasi. Camera frames stay out of that request.
 - Segmentation can miss hair, fast-moving hands, or objects. Check the preview before sharing anything sensitive.
 - Fondo skips incomplete MJPEG frames. If the preview stutters, try another camera, a direct USB connection, or a different processor.
 - If the camera list is empty, check device permissions and close other apps using the camera. If only CPU appears, check your Vulkan driver.

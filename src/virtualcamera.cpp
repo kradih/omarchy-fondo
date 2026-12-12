@@ -110,9 +110,24 @@ struct VirtualCamera::Output {
 
 VirtualCamera::VirtualCamera(QObject *parent) : QObject(parent), out(std::make_unique<Output>(this)) {}
 VirtualCamera::~VirtualCamera() = default;
-bool VirtualCamera::start() { return out->start(); }
+bool VirtualCamera::start() {
+    switch (loopback.start()) {
+    case Loopback::Status::Ready:
+        emit available();
+        return true;
+    case Loopback::Status::Unavailable:
+        return false;
+    case Loopback::Status::Missing:
+        return out->start();
+    }
+    return false;
+}
 
 void VirtualCamera::push(const QImage &frame) {
+    if (loopback.active()) {
+        if (!loopback.send(frame)) emit failed();
+        return;
+    }
     if (!out->started || frame.size() != QSize(Width, Height) || frame.format() != QImage::Format_RGB32)
         return;
     // The callbacks run on the PipeWire loop. Share only the last composite.
