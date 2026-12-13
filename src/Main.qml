@@ -299,12 +299,28 @@ ApplicationWindow {
                                                qsTr("Video matting with temporal memory. A fast GPU is recommended.")][backend.quality]
                             }
                         }
-                        CheckBox {
-                            text: qsTr("Mirror camera")
-                            checked: backend.mirror
-                            onClicked: backend.setMirror(checked)
-                            font.pixelSize: 14
-                            leftPadding: 0
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            CheckBox {
+                                text: qsTr("Mirror camera")
+                                checked: backend.mirror
+                                onClicked: backend.setMirror(checked)
+                                font.pixelSize: 14
+                                leftPadding: 0
+                                rightPadding: 0
+                            }
+                            Item { Layout.fillWidth: true }
+                            CheckBox {
+                                objectName: "followPerson"
+                                text: qsTr("Follow me")
+                                checked: backend.autoFrame
+                                enabled: backend.camera >= 0
+                                onClicked: backend.setAutoFrame(checked)
+                                font.pixelSize: 14
+                                leftPadding: 0
+                                rightPadding: 0
+                            }
                         }
                         ActionButton {
                             objectName: "startButton"
@@ -471,6 +487,14 @@ ApplicationWindow {
                             onClicked: backend.setControl("tracking", checked ? 1 : 0)
                         }
                     }
+                    Label {
+                        visible: backend.controls.tracking !== undefined
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 12
+                        color: win.subtle
+                        text: qsTr("Changing this setting also turns Follow me on or off. You can adjust framing separately below.")
+                    }
                     Repeater {
                         model: [
                             ["zoom", qsTr("Zoom")], ["pan", qsTr("Pan")], ["tilt", qsTr("Tilt")],
@@ -536,7 +560,7 @@ ApplicationWindow {
                     Heading { text: qsTr("Framing and preview") }
                     CheckBox {
                         objectName: "autoFrame"
-                        text: qsTr("Auto-frame in Fondo")
+                        text: qsTr("Follow me in Fondo")
                         checked: backend.autoFrame
                         onClicked: backend.setAutoFrame(checked)
                         leftPadding: 0

@@ -168,7 +168,13 @@ void Backend::updateFormats() {
             formatIndex = i;
         }
     }
-    if (hardware) openControls();
+    if (hardware) {
+        openControls();
+    } else if (!active) {
+        // UVC tracking can remain enabled after the panel or app closes.
+        cameraTracking = !camera.isNull() && CameraControls(camera.id()).trackingEnabled();
+        emit controlsChanged();
+    }
 }
 
 QStringList Backend::resolutions() const {
@@ -190,6 +196,9 @@ void Backend::selectResolution(int index) {
 void Backend::openControls() {
     hardware = std::make_unique<CameraControls>(inputs.value(selected).id());
     settings = hardware->read();
+    // A busy device can hide controls during capture. Keep its last known setting.
+    if (!active || settings.contains("tracking"))
+        cameraTracking = settings.value("tracking").toBool();
     settingsError.clear();
     emit controlsChanged();
 }
@@ -206,12 +215,18 @@ void Backend::setControl(const QString &name, int value) {
     settingsError = hardware->write(name, value) ? QString()
         : tr("The camera rejected this change. Check the current value or try again with capture stopped.");
     settings = hardware->read();
+    // Device tracking alone does not guarantee a centred image. Match the
+    // requested mode in Fondo, but let users opt out on this camera.
+    if (name == "tracking" && settingsError.isEmpty()) {
+        cameraTracking = bool(value);
+        framingOverrides.remove(inputs.value(selected).id());
+    }
     emit controlsChanged();
 }
 
 void Backend::setAutoFrame(bool enabled) {
-    framing = enabled;
-    emit statusChanged();
+    framingOverrides.insert(inputs.value(selected).id(), enabled);
+    emit controlsChanged();
 }
 
 void Backend::setPreviewMask(bool enabled) {
@@ -374,7 +389,7 @@ void Backend::submit(const QVideoFrame &frame) {
         show(result);
     });
     job->setFuture(QtConcurrent::run([model,frame,demo=sample,bg=backgrounds[scene],
-                                      flip=mirrored,framePerson=framing,preview=showMask] {
+                                      flip=mirrored,framePerson=autoFrame(),preview=showMask] {
         try {
             const auto input = demo.isNull() ? decode(frame) : demo;
             if (input.isNull()) return Render{{}, {}, true};

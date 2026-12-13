@@ -3,8 +3,8 @@
 #include <QVariantMap>
 #include <functional>
 
-// Own the selected device only while its controls are visible. Never start a
-// stream here. The camera may be in use by Qt already.
+// Query the selected device without starting a stream. Only the controls
+// panel keeps a descriptor open between requests.
 class CameraControls {
 public:
     using Request = std::function<int(unsigned long, void *)>;
@@ -14,6 +14,7 @@ public:
     CameraControls(const CameraControls &) = delete;
     CameraControls &operator=(const CameraControls &) = delete;
 
+    bool trackingEnabled() const;
     QVariantMap read() const;
     bool write(const QString &name, int value) const;
 

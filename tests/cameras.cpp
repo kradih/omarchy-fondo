@@ -15,9 +15,17 @@ int main(int argc, char **argv) {
         const auto cameras = backend.cameras();
         for (int i = 0; i < cameras.size(); ++i) {
             backend.selectCamera(i);
+            const bool follow = backend.autoFrame();
             backend.openControls();
             const auto sizes = backend.resolutions();
-            qInfo() << cameras.at(i) << sizes << backend.controls().keys();
+            qInfo() << cameras.at(i) << sizes << backend.controls().keys() << "Follow me" << follow;
+            if (follow != backend.controls().value("tracking").toBool()) return 1;
+            // Software changes must neither write to the camera nor disappear
+            // when the controls panel is reopened.
+            backend.setAutoFrame(!follow);
+            backend.closeControls();
+            backend.openControls();
+            if (backend.autoFrame() == follow || backend.controls().value("tracking").toBool() != follow) return 1;
             backend.closeControls();
             if (!backend.controls().isEmpty() || backend.running()) return 1;
             if (sizes.isEmpty()) continue;
@@ -27,7 +35,8 @@ int main(int argc, char **argv) {
             backend.selectResolution(other);
             backend.selectCamera((i + 1) % cameras.size());
             backend.selectCamera(i);
-            if (backend.resolution() != other || backend.resolutions() != sizes) return 1;
+            if (backend.resolution() != other || backend.resolutions() != sizes || backend.autoFrame() == follow)
+                return 1;
             backend.selectResolution(initial);
         }
         return 0;

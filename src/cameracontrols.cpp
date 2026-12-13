@@ -70,6 +70,12 @@ CameraControls::~CameraControls() {
     if (fd >= 0) close(fd);
 }
 
+bool CameraControls::trackingEnabled() const {
+    v4l2_queryctrl info{};
+    v4l2_control current{};
+    return request && query(request, Tracking, info, current) && (current.value & TrackFace);
+}
+
 QVariantMap CameraControls::read() const {
     return request ? read(request) : QVariantMap{};
 }

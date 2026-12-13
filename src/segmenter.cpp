@@ -250,37 +250,76 @@ struct Segmenter::Model {
     QImage full{Width, Height, QImage::Format_Grayscale8};
     bool first = true;
     QRectF framing{0, 0, Width, Height};
+    int missed = 0;
 
-    // Follow the visible silhouette in sensor coordinates. Keep the same
-    // transform for colour and alpha, leaving the replacement scene still.
+    // Locate the upper silhouette. A single hand or a few stray pixels at an
+    // edge shouldn't steer the camera, so use percentiles instead of extrema.
+    QRectF subjectFrame() const {
+        constexpr int step = 8;
+        std::array<int, Height / step> rows{};
+        std::array<int, Width / step> columns{};
+        int count = 0;
+        for (int y = 0; y < Height; y += step) {
+            const auto *line = full.constScanLine(y);
+            for (int x = 0; x < Width; x += step)
+                if (line[x] >= 160) ++rows[y / step];
+            count += rows[y / step];
+        }
+        if (count < 150) return {};
+
+        auto quantile = [](const auto &bins, int rank) {
+            for (int i = 0; i < int(bins.size()); ++i)
+                if ((rank -= bins[i]) < 0) return i * step;
+            return int(bins.size()-1) * step;
+        };
+        const int top = quantile(rows, count / 100);
+        const int bottom = quantile(rows, count * 99 / 100);
+        const int shoulder = top + (bottom - top) * 2 / 5;
+        int upper = 0;
+        for (int y = top; y <= shoulder; y += step) {
+            const auto *line = full.constScanLine(y);
+            for (int x = 0; x < Width; x += step)
+                if (line[x] >= 160) ++columns[x / step];
+            upper += rows[y / step];
+        }
+        if (!upper) return {};
+        const int left = quantile(columns, upper / 20);
+        const int right = quantile(columns, upper * 19 / 20);
+        const int centre = quantile(columns, upper / 2);
+
+        // A seated person's torso often reaches the bottom. Reserve room to
+        // pan even then, and expand the view for a wide group of people.
+        const double scale = std::clamp((right - left + 192.) / Width, .74, 1.);
+        const double w = Width * scale, h = Height * scale;
+        const double x = std::clamp(centre - w / 2, 0., Width - w);
+        const double y = std::clamp(std::min((top + bottom - h) / 2, top - h * .14), 0., Height - h);
+        return QRectF(x, y, w, h);
+    }
+
     QRect crop(bool enabled) {
         const QRect bounds = full.rect();
         if (!enabled) {
             framing = bounds;
+            missed = 0;
             return bounds;
         }
-        int left = Width, top = Height, right = 0, bottom = 0, samples = 0;
-        for (int y = 0; y < Height; y += 8) {
-            const auto *line = full.constScanLine(y);
-            for (int x = 0; x < Width; x += 8) {
-                if (line[x] < 160) continue;
-                left = std::min(left, x);
-                right = std::max(right, x);
-                top = std::min(top, y);
-                bottom = std::max(bottom, y);
-                ++samples;
+        QRectF target = subjectFrame();
+        if (target.isEmpty()) {
+            // Hold a brief detection dropout, then ease back to the full view.
+            if (missed < 5) {
+                ++missed;
+                return framing.toRect().intersected(bounds);
             }
+            target = bounds;
+        } else {
+            missed = 0;
         }
-        QRectF target = bounds;
-        if (samples > 150) {
-            const double scale = std::clamp(std::max((right-left+160.)/Width, (bottom-top+96.)/Height), .72, 1.);
-            const double w = Width * scale, h = Height * scale;
-            target = QRectF(std::clamp((left+right-w)/2, 0., Width-w),
-                            std::clamp((top+bottom-h)/2, 0., Height-h), w, h);
-        }
-        // Ease towards the target to avoid chasing small mask fluctuations.
-        framing = QRectF(framing.topLeft() * .88 + target.topLeft() * .12,
-                         framing.size() * .88 + target.size() * .12);
+        // Pan promptly on a large move, without chasing small mask changes.
+        const auto delta = target.center() - framing.center();
+        const double speed = std::clamp(delta.manhattanLength() / 300., .14, .36);
+        if (delta.manhattanLength() > 5 || std::abs(target.width() - framing.width()) > 4)
+            framing = QRectF(framing.topLeft() * (1-speed) + target.topLeft() * speed,
+                             framing.size() * (1-speed) + target.size() * speed);
         return framing.toRect().intersected(bounds);
     }
 

@@ -356,6 +356,56 @@ private slots:
         QVERIFY(!missing.write("zoom", 125));
     }
 
+    void followsClosePortrait_data() {
+        QTest::addColumn<int>("quality");
+        QTest::newRow("Eco") << int(Segmenter::Eco);
+        QTest::newRow("Balanced") << int(Segmenter::Balanced);
+        QTest::newRow("Studio") << int(Segmenter::Studio);
+    }
+
+    void followsClosePortrait() {
+        QFETCH(int, quality);
+        Segmenter model(0, Segmenter::Quality(quality));
+        const auto portrait = cover(QImage(PORTRAIT));
+        QImage scene(Width, Height, QImage::Format_RGB32);
+        scene.fill(Qt::darkBlue);
+        auto position = [&](int dx) {
+            QImage source = scene.copy();
+            QPainter painter(&source);
+            painter.drawImage(dx, 0, portrait);
+            painter.end();
+            return source;
+        };
+        auto headX = [](const QImage &mask) {
+            int sum = 0, count = 0;
+            for (int y = 0; y < 300; y += 2)
+                for (int x = 0; x < Width; x += 2)
+                    if (mask.constScanLine(y)[x] >= 160) {
+                        sum += x;
+                        ++count;
+                    }
+            return count ? sum / count : -1;
+        };
+        // At this distance the shoulders reach the bottom of the frame.
+        // Compare both ends of a 300 px move with and without following.
+        QImage mask;
+        const auto left = position(-60), right = position(240);
+        model.compose(left, scene, false, false, &mask);
+        const int initial = headX(mask);
+        QVERIFY(initial > 0 && initial < Width/2 - 100);
+        for (int i = 0; i < 10; ++i) model.compose(left, scene, false, true, &mask);
+        const int followedLeft = headX(mask);
+        for (int i = 1; i <= 5; ++i) model.compose(position(-60 + i*60), scene, false, true, &mask);
+        for (int i = 0; i < 10; ++i) model.compose(right, scene, false, true, &mask);
+        const int followedRight = headX(mask);
+        model.compose(right, scene, false, false, &mask);
+        const int finalX = headX(mask);
+        qInfo() << "Head X, original" << initial << finalX << "framed" << followedLeft << followedRight;
+        QVERIFY(finalX - initial > 280);
+        QVERIFY(qAbs(followedLeft - Width/2) < 40);
+        QVERIFY(qAbs(followedRight - Width/2) < 40);
+    }
+
     void framingKeepsMaskAligned() {
         QImage source(Width, Height, QImage::Format_RGB32);
         source.fill(Qt::black);
@@ -682,6 +732,8 @@ private slots:
         QVERIFY(backend.resolutions().isEmpty());
         backend.selectResolution(0);
         QCOMPARE(backend.resolution(), -1);
+        auto *follow = item(window->contentItem(), "followPerson");
+        QVERIFY(follow && follow->isVisible() && !follow->property("checked").toBool());
         QTest::keyClick(window, Qt::Key_C);
         auto *panel = window->findChild<QObject *>("cameraPanel");
         QVERIFY(panel);
@@ -691,12 +743,16 @@ private slots:
         QVERIFY(!item(window->contentItem(), "tracking")->isVisible());
         auto *framing = item(window->contentItem(), "autoFrame");
         QVERIFY(framing && framing->isVisible());
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, framing->mapToScene(framing->boundingRect().center()).toPoint());
-        QVERIFY(backend.autoFrame());
         QTest::keyClick(window, Qt::Key_Space);
         QVERIFY(!backend.running());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, framing->mapToScene(framing->boundingRect().center()).toPoint());
+        QVERIFY(backend.autoFrame());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!panel->property("visible").toBool());
+        QVERIFY(follow->property("checked").toBool());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, follow->mapToScene(follow->boundingRect().center()).toPoint());
+        QVERIFY(!backend.autoFrame());
+        QVERIFY(!framing->property("checked").toBool());
         QTest::keyClick(window, Qt::Key_3);
         QCOMPARE(backend.style(), 2);
         const auto old = backend.image("preview");

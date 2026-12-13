@@ -29,12 +29,12 @@ Compare the live frame rate while moving. Studio can be slow on CPUs and integra
 
 ### Camera controls
 
-Select a camera and click **Controls** or press **C**. The panel reads the device's current V4L2 settings. Opening the panel does not start capture or write settings.
+Select a camera and click **Controls** or press **C**. Fondo checks the tracking flag when you select a camera. The panel reads the other V4L2 settings. Opening the panel does not start capture or write settings.
 
 - **Capture** lists the available input sizes with the frame rate nearest 30 fps preferred for each size. Stop capture to change it. Fondo remembers each camera's choice for this run. Preview and virtual output stay at 1280 × 720.
-- **Camera face tracking** appears when a USB camera advertises the UVC automatic detection and tracking flag. This asks the camera to track faces. The firmware determines how it responds. Fondo receives no person mask from this control.
+- **Camera face tracking** appears when a USB camera advertises the UVC automatic detection and tracking flag. The camera may detect a face without moving the image. Fondo enables **Follow me** when you select a camera with tracking already on. Toggling camera tracking also switches **Follow me** on or off.
 - On a compatible **Apple Studio Display**, look for face tracking, zoom, pan and tilt. Other webcams may offer brightness, contrast, saturation and sharpness. Release a slider to apply the change or select **Reset** for the device default. Hardware changes can persist and affect other apps.
-- **Auto-frame in Fondo** uses the detected silhouette to crop and centre the person smoothly while keeping the scene fixed. It works independently of camera hardware. Try one framing method at a time.
+- **Follow me** on the main screen centres the upper part of your silhouette using a digital crop, even when your shoulders reach the bottom of the picture. The background stays fixed. You can change this separately for each camera during the session without writing to the device. For more room to move, reduce the camera's zoom.
 - **Show mask in preview only** displays person opacity in white against black. Clean view and the virtual camera keep the normal composite.
 
 ### Use it in Google Meet

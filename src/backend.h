@@ -25,7 +25,7 @@ class Backend : public QObject {
     Q_PROPERTY(int resolution READ resolution NOTIFY sourcesChanged)
     Q_PROPERTY(QVariantMap controls READ controls NOTIFY controlsChanged)
     Q_PROPERTY(QString controlsError READ controlsError NOTIFY controlsChanged)
-    Q_PROPERTY(bool autoFrame READ autoFrame NOTIFY statusChanged)
+    Q_PROPERTY(bool autoFrame READ autoFrame NOTIFY controlsChanged)
     Q_PROPERTY(bool previewMask READ previewMask NOTIFY statusChanged)
     Q_PROPERTY(int style READ style NOTIFY galleryChanged)
     Q_PROPERTY(int gallery READ gallery NOTIFY galleryChanged)
@@ -53,7 +53,7 @@ public:
     int resolution() const { return formatIndex; }
     QVariantMap controls() const { return settings; }
     QString controlsError() const { return settingsError; }
-    bool autoFrame() const { return framing; }
+    bool autoFrame() const { return framingOverrides.value(inputs.value(selected).id(), cameraTracking); }
     bool previewMask() const { return showMask; }
     int style() const { return scene; }
     int gallery() const { return generation; }
@@ -112,7 +112,8 @@ private:
     QImage sample;
     QList<QImage> backgrounds;
     QImage composite, mask;
-    bool framing = false, showMask = false;
+    QHash<QByteArray, bool> framingOverrides;
+    bool cameraTracking = false, showMask = false;
     int formatIndex = -1;
     QList<QCameraFormat> formats;
     QHash<QByteArray, QSize> chosenSizes;
