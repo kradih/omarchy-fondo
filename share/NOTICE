@@ -7,3 +7,14 @@ and onnxruntime/ThirdPartyNotices.txt in the installed licenses directory.
 The Vulkan path uses a version converted at build time with pnnx, with the
 input and output layout conversions removed. ncnn is copyright Tencent,
 BSD 3-Clause. See ncnn-LICENSE.txt.
+
+Studio loads the separately installed Robust Video Matting MobileNetV3 model
+from PeterL1n/RobustVideoMatting v1.0.0, developed at ByteDance Inc.
+Upstream project and source (GPL-3.0, see rvm-LICENSE.txt):
+https://github.com/PeterL1n/RobustVideoMatting/tree/v1.0.0
+Original weights:
+https://github.com/PeterL1n/RobustVideoMatting/releases/tag/v1.0.0
+Fondo's bin/prepare-studio.py fixes the 720p input and recurrent shapes,
+replaces redundant expansions, expresses RGB means as 1x1 convolutions
+and freezes the scale at 0.4. deps.cmake converts this model to ncnn with pnnx.
+No upstream Python code runs in Fondo.

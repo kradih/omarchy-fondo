@@ -13,7 +13,7 @@ jobs:
     steps:
       - name: Install build dependencies
         run: >-
-          pacman -Syu --noconfirm --needed base-devel git cmake dbus
+          pacman -Syu --noconfirm --needed base-devel git cmake dbus python-onnx
           qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg
           libpipewire libyuv libjpeg-turbo vulkan-icd-loader ttf-dejavu
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

@@ -12,13 +12,15 @@ QImage cover(const QImage &image);
 // Only one frame may be processed by that session at a time.
 class Segmenter {
 public:
+    enum Quality { Eco, Balanced, Studio };
     static QStringList processors();
-    explicit Segmenter(int processor = 0);
+    explicit Segmenter(int processor = 0, Quality quality = Balanced);
     ~Segmenter();
     QImage compose(const QImage &source, const QImage &background, bool mirror = false);
 
 private:
     int processor;
+    Quality quality;
     struct Model;
     std::unique_ptr<Model> model;
 };

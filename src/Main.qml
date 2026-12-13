@@ -243,7 +243,7 @@ ApplicationWindow {
                     ColumnLayout {
                         anchors.fill: parent
                         anchors.margins: win.width < 1000 ? 16 : 22
-                        spacing: win.height < 630 ? 7 : 12
+                        spacing: win.height < 630 ? 5 : 9
                         RowLayout {
                             Layout.fillWidth: true
                             Heading { text: qsTr("Camera") }
@@ -273,6 +273,21 @@ ApplicationWindow {
                             onActivated: index => backend.selectProcessor(index)
                             popup.width: Math.max(width, 386)
                             popup.x: win.rightToLeft ? 0 : width - popup.width
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 16
+                            Heading { text: qsTr("Quality") }
+                            Picker {
+                                objectName: "quality"
+                                model: [qsTr("Eco"), qsTr("Balanced"), qsTr("Studio")]
+                                currentIndex: backend.quality
+                                onActivated: index => backend.selectQuality(index)
+                                ToolTip.visible: hovered
+                                ToolTip.text: [qsTr("Lightweight segmentation"),
+                                               qsTr("Motion smoothing and sharper edges"),
+                                               qsTr("Video matting with temporal memory. A fast GPU is recommended.")][backend.quality]
+                            }
                         }
                         CheckBox {
                             text: qsTr("Mirror camera")

@@ -209,20 +209,31 @@ void Backend::selectProcessor(int index) {
     if (index < 0 || index >= engines.size() || index == device) return;
     device = index;
     dismiss();
-    if (active) {
-        session = std::make_shared<Segmenter>(device);
-        watchdog.start(12000);
-    }
+    if (active) resetSession();
     emit sourcesChanged();
+}
+
+void Backend::selectQuality(int index) {
+    if (index < Segmenter::Eco || index > Segmenter::Studio || index == mode) return;
+    mode = Segmenter::Quality(index);
+    dismiss();
+    if (active) resetSession();
+    emit sourcesChanged();
+}
+
+void Backend::resetSession() {
+    session = std::make_shared<Segmenter>(device, mode);
+    clock.invalidate();
+    rate = count = 0;
+    watchdog.start(12000);
 }
 
 void Backend::toggle() {
     if (active) { stop(); return; }
     if (selected < 0 || backgrounds.isEmpty()) return;
-    session = std::make_shared<Segmenter>(device);
+    resetSession();
     active = true;
     message.clear();
-    watchdog.start(12000);
     emit statusChanged();
     if (!sample.isNull()) {
         demoTimer.start(33);
@@ -280,6 +291,9 @@ void Backend::submit(const QVideoFrame &frame) {
             if (device != 0) {
                 selectProcessor(0);
                 report(tr("GPU unavailable. Switched to CPU."));
+            } else if (mode == Segmenter::Studio) {
+                selectQuality(Segmenter::Balanced);
+                report(tr("Studio model unavailable. Switched to Balanced."));
             } else stop(tr("Could not process video. Check your camera and restart."));
             return;
         }

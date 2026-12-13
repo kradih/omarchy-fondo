@@ -69,3 +69,32 @@ string(REGEX REPLACE "(Pooling +avgpool2d_[0-9]+ +1 1 [0-9]+ [0-9]+) [^\n]*" "\\
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/gpu.param" CONTENT "@graph@" @ONLY)
 set_source_files_properties("${CMAKE_BINARY_DIR}/gpu.param" PROPERTIES QT_RESOURCE_ALIAS gpu.param)
 set_source_files_properties("${base}.bin" PROPERTIES QT_RESOURCE_ALIAS gpu.bin)
+
+# Keep the separate RVM model files out of the executable. Conversion is
+# build-only, using the system ONNX module or an isolated uv environment.
+fetch_verified(rvm_mobilenetv3_fp32.onnx
+  "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3_fp32.onnx"
+  88d4531297118f595bf2fd60f6f566aec2e559393802d1f436c380f0cbbd2828)
+fetch_verified(rvm-LICENSE.txt
+  "https://raw.githubusercontent.com/PeterL1n/RobustVideoMatting/v1.0.0/LICENSE"
+  8b1ba204bb69a0ade2bfcf65ef294a920f6bb361b317dba43c7ef29d96332b9b)
+set(studio "${CMAKE_BINARY_DIR}/models/studio.ncnn")
+set(prepare "${CMAKE_SOURCE_DIR}/bin/prepare-studio.py")
+set(rvm "${CMAKE_BINARY_DIR}/rvm_mobilenetv3_fp32.onnx")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${prepare}")
+if(NOT EXISTS "${studio}.param" OR NOT EXISTS "${studio}.bin" OR
+   "${prepare}" IS_NEWER_THAN "${studio}.bin" OR "${rvm}" IS_NEWER_THAN "${studio}.bin")
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(python "${Python3_EXECUTABLE}")
+  execute_process(COMMAND ${python} -c "import onnx" ERROR_QUIET RESULT_VARIABLE missing_onnx)
+  if(missing_onnx)
+    find_program(uv uv REQUIRED)
+    set(python "${uv}" run --no-project --with onnx==1.23.2 python)
+  endif()
+  file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/models")
+  execute_process(COMMAND ${python} "${prepare}" "${rvm}" studio.onnx
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/models" COMMAND_ERROR_IS_FATAL ANY)
+  execute_process(COMMAND "${converter}" studio.onnx fp16=0
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/models" OUTPUT_QUIET ERROR_FILE "${CMAKE_BINARY_DIR}/studio.log"
+    COMMAND_ERROR_IS_FATAL ANY)
+endif()

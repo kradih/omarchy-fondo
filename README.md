@@ -13,9 +13,19 @@ The screenshot uses a [public domain NASA portrait of Eileen Collins](https://sc
 If Fondo is installed, press **Super + Space**, type **Fondo**, and press **Enter**. You can also run `fondo` in a terminal.
 
 1. Choose a **Camera**. Fondo lists the video inputs available to Qt Multimedia, including built-in cameras and USB webcams.
-2. Choose a **Processor**. Select **CPU** or a specific **GPU**. You can change processors while the camera is running.
+2. Choose a **Processor**. Select **CPU** or a specific **GPU**. Choose a **Quality** mode. You can change both while the camera is running.
 3. Pick **Peaks**, **Aurora**, **Dunes**, or **City**. Click **New variation** to generate another version of that scene.
 4. Click **Start camera**. Check your framing and the live frame rate. To switch cameras, stop capture, select the other camera, and start again.
+
+### Choose the quality
+
+| Quality | Best for | Processing |
+| --- | --- | --- |
+| Eco | Lower processing cost | Original MediaPipe mask and bilinear upscaling |
+| Balanced (default) | Everyday calls | Less smoothing where motion is detected and edges guided by the camera image |
+| Studio | Hair, hands and movement on a fast GPU | Robust Video Matting with temporal memory and a 720p foreground and opacity mask |
+
+Compare the live frame rate while moving. Studio can be slow on CPUs and integrated GPUs. Changing quality or processor starts a fresh model session and keeps the camera and virtual output running.
 
 ### Use it in Google Meet
 
@@ -69,7 +79,7 @@ The current build targets **Linux x86-64**. It uses C++17, CMake, Qt 6.9 or newe
 On Omarchy, install any missing build dependencies.
 
 ```sh
-omarchy pkg add base-devel git cmake qt6-base qt6-declarative qt6-multimedia \
+omarchy pkg add base-devel git cmake python-onnx qt6-base qt6-declarative qt6-multimedia \
   qt6-multimedia-ffmpeg qt6-svg qt6-wayland libpipewire libyuv libjpeg-turbo \
   vulkan-icd-loader
 ```
@@ -86,7 +96,7 @@ fondo
 
 If your shell does not include `~/.local/bin` in its search path, launch `~/.local/bin/fondo` directly. To try the app without installing it, run `./build/fondo`.
 
-The first build downloads the segmentation model, ONNX Runtime, ncnn, the pnnx converter and the demo portrait. CMake verifies their SHA-256 hashes. The application embeds both model formats and installs its inference libraries under the chosen prefix. The build downloads stay in `build/`.
+The first build downloads both models, ONNX Runtime, ncnn, the pnnx converter and the demo portrait. CMake verifies their SHA-256 hashes. The Studio conversion uses Python with the ONNX module at build time. If the module is missing, CMake uses uv to run the converter in an isolated environment. The application embeds MediaPipe and installs the Studio model under share/fondo alongside its separate license under share/licenses/fondo. The build downloads stay in `build/`.
 
 ### Try it without a webcam
 
@@ -113,7 +123,9 @@ Click **Start camera**. In demo mode, the specified picture is the only input. Y
 
 ## How it works
 
-Fondo fits each input to a 1280 × 720 frame. [MediaPipe Selfie Segmentation](https://github.com/google-ai-edge/mediapipe/blob/master/docs/solutions/selfie_segmentation.md) estimates which pixels belong to a person. The CPU path runs the model with ONNX Runtime. The GPU path runs the same model through ncnn and Vulkan on the device you choose. CPU code smooths the mask and combines the person with the current background.
+Fondo fits each input to a 1280 × 720 frame. Eco and Balanced run [MediaPipe Selfie Segmentation](https://github.com/google-ai-edge/mediapipe/blob/master/docs/solutions/selfie_segmentation.md) at 256 × 256 using ONNX Runtime on CPU or ncnn and Vulkan on GPU. Balanced adjusts the history weight continuously using changes in brightness and confidence, then uses a joint bilateral upsampling filter.
+
+Studio runs [Robust Video Matting](https://github.com/PeterL1n/RobustVideoMatting) MobileNetV3 through ncnn on CPU or Vulkan. Its encoder works at 512 × 288. Four feature maps carry information between frames. The model refines both foreground colour and opacity at 1280 × 720. All modes composite on CPU.
 
 The processor control applies to segmentation. Fantasi manages its own model separately. Fondo initially selects the highest-rated Vulkan device reported by ncnn, or the CPU when no hardware GPU is available. If GPU inference fails, Fondo reports the error and tries the CPU. A busy GPU can be slower than the CPU. Use the live frame rate to compare.
 
@@ -140,4 +152,4 @@ QT_QPA_PLATFORM=offscreen ./build/fondo_cameras
 
 ## License
 
-Fondo is released under the [MIT License](LICENSE). See [third-party notices](share/NOTICE) for the model, conversion and runtime licenses.
+Fondo source code is released under the [MIT License](LICENSE). The Studio model comes from the GPL-3.0 Robust Video Matting project. See [third-party notices](share/NOTICE) for the model, conversion and runtime licenses.

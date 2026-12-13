@@ -7,6 +7,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
+#include <QPainter>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
@@ -242,6 +243,52 @@ private slots:
         }
     }
 
+    void qualityModesFollowMovement() {
+        const auto portrait = cover(QImage(PORTRAIT));
+        QImage moved(Width, Height, QImage::Format_RGB32);
+        moved.fill(Qt::black);
+        QPainter painter(&moved);
+        painter.drawImage(120, 0, portrait);
+        painter.end();
+        const auto scene = Scenes::render(1, 21);
+        const auto eco = Segmenter(0, Segmenter::Eco).compose(portrait, scene);
+        const auto balanced = Segmenter(0, Segmenter::Balanced).compose(portrait, scene);
+        QVERIFY(!eco.isNull() && !balanced.isNull() && eco != balanced);
+
+        QImage reference;
+        const auto devices = Segmenter::processors();
+        for (int i = 0; i < devices.size(); ++i) {
+            Segmenter model(i, Segmenter::Studio);
+            const auto still = model.compose(portrait, scene);
+            QElapsedTimer timer;
+            timer.start();
+            const auto next = model.compose(moved, scene);
+            qInfo() << "Studio, second frame" << devices[i] << timer.elapsed() << "ms";
+            QCOMPARE(next.size(), scene.size());
+            QVERIFY(next != still && next != scene && next != moved);
+            if (!i) {
+                reference = next;
+                // The second frame should carry information from the first.
+                QVERIFY(next != Segmenter(0, Segmenter::Studio).compose(moved, scene));
+                QCOMPARE(still, Segmenter(0, Segmenter::Studio).compose(portrait, scene));
+            } else {
+                // A low average error can hide thousands of isolated holes.
+                int outliers = 0;
+                double error = 0;
+                for (int y = 0; y < Height; ++y) {
+                    for (int x = 0; x < Width; ++x) {
+                        const int delta = qAbs(qGreen(next.pixel(x,y)) - qGreen(reference.pixel(x,y)));
+                        error += delta;
+                        if (delta > 64) ++outliers;
+                    }
+                }
+                qInfo() << "Studio mean error" << error / (Width*Height) << "outliers" << outliers;
+                QVERIFY(error / (Width*Height) < 2);
+                QVERIFY(outliers < Width*Height / 1000);
+            }
+        }
+    }
+
     void cameraLifecycle() {
         Backend backend(cover(QImage(PORTRAIT)));
         QTRY_VERIFY(backend.gallery() > 0 && backend.camera() == 0);
@@ -256,6 +303,17 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(backend.live(), 12000);
         const auto frame = backend.image("preview");
         QVERIFY(!frame.isNull());
+        QCOMPARE(backend.quality(), Segmenter::Balanced);
+        backend.selectQuality(-1);
+        backend.selectQuality(3);
+        QCOMPARE(backend.quality(), Segmenter::Balanced);
+        for (auto quality : {Segmenter::Eco, Segmenter::Studio, Segmenter::Balanced}) {
+            backend.selectQuality(quality);
+            const int revision = backend.revision();
+            QTRY_VERIFY_WITH_TIMEOUT(backend.revision() > revision, 12000);
+            QCOMPARE(backend.quality(), quality);
+            QVERIFY(backend.live() && backend.notice().isEmpty());
+        }
         backend.setMirror(true);
         QTRY_VERIFY(backend.image("preview") != frame);
         if (backend.processors().size() > 1) {
@@ -511,6 +569,12 @@ private slots:
         backend.selectProcessor(0);
         auto *button = item(window->contentItem(), "startButton");
         QVERIFY(button && button->isEnabled());
+        auto *quality = item(window->contentItem(), "quality");
+        QVERIFY(quality);
+        QCOMPARE(quality->property("count").toInt(), 3);
+        QCOMPARE(quality->property("currentIndex").toInt(), int(Segmenter::Balanced));
+        QVERIFY(QMetaObject::invokeMethod(quality, "activated", Q_ARG(int, 0)));
+        QCOMPARE(backend.quality(), Segmenter::Eco);
         QTest::keyClick(window, Qt::Key_3);
         QCOMPARE(backend.style(), 2);
         const auto old = backend.image("preview");

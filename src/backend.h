@@ -18,6 +18,7 @@ class Backend : public QObject {
     Q_PROPERTY(QStringList processors READ processors NOTIFY sourcesChanged)
     Q_PROPERTY(int camera READ camera NOTIFY sourcesChanged)
     Q_PROPERTY(int processor READ processor NOTIFY sourcesChanged)
+    Q_PROPERTY(int quality READ quality NOTIFY sourcesChanged)
     Q_PROPERTY(int style READ style NOTIFY galleryChanged)
     Q_PROPERTY(int gallery READ gallery NOTIFY galleryChanged)
     Q_PROPERTY(int revision READ revision NOTIFY frameChanged)
@@ -39,6 +40,7 @@ public:
     QStringList processors() const { return engines; }
     int camera() const { return selected; }
     int processor() const { return device; }
+    int quality() const { return mode; }
     int style() const { return scene; }
     int gallery() const { return generation; }
     int revision() const { return serial; }
@@ -56,6 +58,7 @@ public:
 
     Q_INVOKABLE void selectCamera(int index);
     Q_INVOKABLE void selectProcessor(int index);
+    Q_INVOKABLE void selectQuality(int index);
     Q_INVOKABLE void choose(int index);
     Q_INVOKABLE void regenerate();
     Q_INVOKABLE void toggle();
@@ -71,6 +74,7 @@ signals:
     void frameChanged();
 
 private:
+    void resetSession();
     void discover();
     void refresh();
     void stop(const QString &reason = {});
@@ -82,6 +86,7 @@ private:
     QList<QCameraDevice> inputs;
     QStringList names, engines{"CPU"};
     int selected = -1, device = 0;
+    Segmenter::Quality mode = Segmenter::Balanced;
     QImage sample;
     QList<QImage> backgrounds;
     QImage composite;

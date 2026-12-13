@@ -61,3 +61,6 @@ install(FILES share/ncnn-LICENSE.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/licens
 # Opt in explicitly. The default tests never open a physical camera.
 add_executable(fondo_cameras EXCLUDE_FROM_ALL tests/cameras.cpp)
 target_link_libraries(fondo_cameras PRIVATE fondo_core Qt6::Test)
+
+install(FILES "${studio}.param" "${studio}.bin" DESTINATION ${CMAKE_INSTALL_DATADIR}/fondo)
+install(FILES "${CMAKE_BINARY_DIR}/rvm-LICENSE.txt" DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/fondo)
