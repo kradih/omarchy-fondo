@@ -249,6 +249,40 @@ struct Segmenter::Model {
     std::vector<uchar> mask, luma, small, previous;
     QImage full{Width, Height, QImage::Format_Grayscale8};
     bool first = true;
+    QRectF framing{0, 0, Width, Height};
+
+    // Follow the visible silhouette in sensor coordinates. Keep the same
+    // transform for colour and alpha, leaving the replacement scene still.
+    QRect crop(bool enabled) {
+        const QRect bounds = full.rect();
+        if (!enabled) {
+            framing = bounds;
+            return bounds;
+        }
+        int left = Width, top = Height, right = 0, bottom = 0, samples = 0;
+        for (int y = 0; y < Height; y += 8) {
+            const auto *line = full.constScanLine(y);
+            for (int x = 0; x < Width; x += 8) {
+                if (line[x] < 160) continue;
+                left = std::min(left, x);
+                right = std::max(right, x);
+                top = std::min(top, y);
+                bottom = std::max(bottom, y);
+                ++samples;
+            }
+        }
+        QRectF target = bounds;
+        if (samples > 150) {
+            const double scale = std::clamp(std::max((right-left+160.)/Width, (bottom-top+96.)/Height), .72, 1.);
+            const double w = Width * scale, h = Height * scale;
+            target = QRectF(std::clamp((left+right-w)/2, 0., Width-w),
+                            std::clamp((top+bottom-h)/2, 0., Height-h), w, h);
+        }
+        // Ease towards the target to avoid chasing small mask fluctuations.
+        framing = QRectF(framing.topLeft() * .88 + target.topLeft() * .12,
+                         framing.size() * .88 + target.size() * .12);
+        return framing.toRect().intersected(bounds);
+    }
 
     Model(int processor, Quality quality) {
         if (quality == Studio) {
@@ -306,23 +340,32 @@ struct Segmenter::Model {
 Segmenter::Segmenter(int processor, Quality quality) : processor(processor), quality(quality) {}
 Segmenter::~Segmenter() = default;
 
-QImage Segmenter::compose(const QImage &source, const QImage &background, bool mirror) {
+QImage Segmenter::compose(const QImage &source, const QImage &background, bool mirror,
+                          bool autoFrame, QImage *previewMask) {
     if (source.isNull() || background.size() != QSize(Width, Height) || background.format() != QImage::Format_RGB32)
         return {};
     if (!model) model = std::make_unique<Model>(processor, quality);
     auto camera = cover(source);
     model->infer(camera);
+    const QRect crop = model->crop(autoFrame);
+    QImage alpha = model->full;
+    if (crop != camera.rect()) {
+        camera = camera.copy(crop).scaled(Width, Height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        alpha = alpha.copy(crop).scaled(Width, Height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    }
     // Keep temporal state in camera coordinates even when mirror changes.
     if (mirror) {
         camera.flip(Qt::Horizontal);
-        model->full.flip(Qt::Horizontal);
+        alpha.flip(Qt::Horizontal);
     }
+
+    if (previewMask) *previewMask = alpha;
 
     // In little-endian RGB32, libyuv sees B, G, R, A bytes. Premultiply the
     // foreground once before compositing it over the generated image.
     auto *fg = camera.bits();
     const int stride = camera.bytesPerLine();
-    libyuv::ARGBCopyYToAlpha(model->full.constBits(), Width, fg, stride, Width, Height);
+    libyuv::ARGBCopyYToAlpha(alpha.constBits(), Width, fg, stride, Width, Height);
     libyuv::ARGBAttenuate(fg, stride, fg, stride, Width, Height);
     QImage result(Width, Height, QImage::Format_RGB32);
     libyuv::ARGBBlend(fg, stride, background.constBits(), background.bytesPerLine(),

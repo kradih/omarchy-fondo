@@ -23,11 +23,12 @@ ApplicationWindow {
     readonly property color line: Qt.alpha(ink, 0.20)
     readonly property color panel: Qt.tint(theme.background, Qt.alpha(ink, 0.055))
     readonly property int gutter: width < 1000 ? 16 : 24
-    readonly property bool dialogOpen: prompt.visible || help.visible
+    readonly property bool dialogOpen: prompt.visible || help.visible || cameraPanel.visible
     readonly property var labels: [qsTr("Peaks"), qsTr("Aurora"), qsTr("Dunes"), qsTr("City"), qsTr("Custom")]
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
 
     Shortcut { sequence: "Space"; enabled: !win.dialogOpen; onActivated: backend.toggle() }
+    Shortcut { sequence: "C"; enabled: !win.dialogOpen && !win.clean && backend.camera >= 0; onActivated: cameraPanel.open() }
     Shortcut { sequence: "Q"; enabled: !win.dialogOpen; onActivated: Qt.quit() }
     Shortcut { sequence: "F"; enabled: !win.dialogOpen; onActivated: win.clean = !win.clean }
     Shortcut { sequence: "Escape"; enabled: !win.dialogOpen && win.clean; onActivated: win.clean = false }
@@ -39,7 +40,7 @@ ApplicationWindow {
     Shortcut { sequence: "2"; enabled: !win.dialogOpen; onActivated: backend.choose(1) }
     Shortcut { sequence: "3"; enabled: !win.dialogOpen; onActivated: backend.choose(2) }
     Shortcut { sequence: "4"; enabled: !win.dialogOpen; onActivated: backend.choose(3) }
-    Shortcut { sequence: "?"; enabled: !prompt.visible; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "?"; enabled: !prompt.visible && !cameraPanel.visible; onActivated: help.opened ? help.close() : help.open() }
 
     component ActionButton: Button {
         id: action
@@ -157,7 +158,7 @@ ApplicationWindow {
                         Image {
                             anchors.fill: parent
                             fillMode: Image.PreserveAspectFit
-                            source: win.clean || backend.gallery === 0 ? "" : "image://fondo/frame/" + backend.revision
+                            source: win.clean || backend.gallery === 0 ? "" : "image://fondo/preview/" + backend.revision
                             cache: false
                         }
                         TapHandler { onDoubleTapped: win.clean = true }
@@ -253,6 +254,15 @@ ApplicationWindow {
                                 text: qsTr("Stop to switch")
                                 color: win.subtle
                                 font.pixelSize: 12
+                            }
+                            ActionButton {
+                                objectName: "cameraControls"
+                                text: qsTr("Controls")
+                                enabled: backend.camera >= 0
+                                implicitHeight: 28
+                                horizontalPadding: 10
+                                verticalPadding: 3
+                                onClicked: cameraPanel.open()
                             }
                         }
                         Picker {
@@ -385,6 +395,174 @@ ApplicationWindow {
         background: Rectangle { color: theme.background; border.color: win.line; radius: theme.radius }
     }
 
+    Popup {
+        id: cameraPanel
+        objectName: "cameraPanel"
+        parent: Overlay.overlay
+        modal: true
+        dim: false
+        focus: true
+        padding: 18
+        width: Math.min(374, win.width - win.gutter * 2)
+        height: Math.min(win.height - win.gutter * 2, options.implicitHeight + 36)
+        x: win.rightToLeft ? win.gutter : win.width - win.gutter - width
+        y: (win.height - height) / 2
+        onAboutToShow: backend.openControls()
+        onClosed: backend.closeControls()
+        background: Rectangle { color: theme.background; border.color: win.line; radius: theme.radius }
+        ColumnLayout {
+            id: options
+            anchors.fill: parent
+            spacing: 10
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Camera controls")
+                    font.bold: true
+                    font.pixelSize: 18
+                    elide: Text.ElideRight
+                }
+                ActionButton { text: qsTr("Close"); onClicked: cameraPanel.close() }
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                implicitHeight: settingsColumn.implicitHeight
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ColumnLayout {
+                    id: settingsColumn
+                    width: parent.width - 8
+                    spacing: 8
+                    Heading {
+                        Layout.fillWidth: true
+                        text: backend.cameras[backend.camera] || qsTr("No camera detected")
+                        elide: Text.ElideRight
+                    }
+                    RowLayout {
+                        visible: backend.resolutions.length > 0
+                        Layout.fillWidth: true
+                        Label { text: qsTr("Capture"); color: win.subtle }
+                        Picker {
+                            objectName: "resolution"
+                            model: backend.resolutions
+                            currentIndex: backend.resolution
+                            enabled: !backend.running
+                            onActivated: index => backend.selectResolution(index)
+                        }
+                    }
+                    Label {
+                        visible: backend.running && backend.resolutions.length > 0
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 12
+                        color: win.subtle
+                        text: qsTr("Stop the camera to change resolution. Output stays at 720p.")
+                    }
+                    RowLayout {
+                        visible: backend.controls.tracking !== undefined
+                        Layout.fillWidth: true
+                        Heading { text: qsTr("Camera face tracking"); Layout.fillWidth: true }
+                        Switch {
+                            objectName: "tracking"
+                            checked: !!backend.controls.tracking
+                            onClicked: backend.setControl("tracking", checked ? 1 : 0)
+                        }
+                    }
+                    Repeater {
+                        model: [
+                            ["zoom", qsTr("Zoom")], ["pan", qsTr("Pan")], ["tilt", qsTr("Tilt")],
+                            ["brightness", qsTr("Brightness")], ["contrast", qsTr("Contrast")],
+                            ["saturation", qsTr("Saturation")], ["sharpness", qsTr("Sharpness")]
+                        ]
+                        delegate: RowLayout {
+                            id: setting
+                            required property var modelData
+                            readonly property string key: modelData[0]
+                            readonly property var limits: backend.controls[key]
+                            visible: !!limits
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Label {
+                                Layout.preferredWidth: 82
+                                text: setting.modelData[1]
+                                elide: Text.ElideRight
+                                font.pixelSize: 13
+                            }
+                            Slider {
+                                id: slider
+                                objectName: setting.key
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 30
+                                implicitHeight: 34
+                                // Normalised range keeps negative pan/tilt and large driver
+                                // values valid while the camera's limits are being read.
+                                readonly property real low: setting.limits?.minimum ?? 0
+                                readonly property real span: (setting.limits?.maximum ?? 1) - low
+                                readonly property real step: setting.limits?.step ?? 1
+                                readonly property int deviceValue: Math.round(low + Math.round(value * span / step) * step)
+                                stepSize: step / span
+                                value: ((setting.limits?.value ?? 0) - low) / span
+                                snapMode: Slider.SnapAlways
+                                Accessible.name: setting.modelData[1]
+                                function applyValue() {
+                                    if (setting.limits && deviceValue !== setting.limits.value)
+                                        backend.setControl(setting.key, deviceValue)
+                                }
+                                onPressedChanged: if (!pressed) applyValue()
+                                onMoved: if (!pressed) applyValue()
+                                ToolTip.visible: pressed
+                                ToolTip.text: deviceValue.toString()
+                            }
+                            ActionButton {
+                                text: qsTr("Reset")
+                                quiet: true
+                                horizontalPadding: 6
+                                enabled: !!setting.limits && setting.limits.value !== setting.limits.initial
+                                onClicked: backend.setControl(setting.key, setting.limits.initial)
+                            }
+                        }
+                    }
+                    Label {
+                        visible: !Object.keys(backend.controls).length && backend.resolutions.length > 0
+                        Layout.fillWidth: true
+                        text: qsTr("No adjustable hardware controls available.")
+                        wrapMode: Text.Wrap
+                        color: win.subtle
+                    }
+                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: win.line }
+                    Heading { text: qsTr("Framing and preview") }
+                    CheckBox {
+                        objectName: "autoFrame"
+                        text: qsTr("Auto-frame in Fondo")
+                        checked: backend.autoFrame
+                        onClicked: backend.setAutoFrame(checked)
+                        leftPadding: 0
+                        implicitHeight: 36
+                    }
+                    CheckBox {
+                        objectName: "previewMask"
+                        text: qsTr("Show mask in preview only")
+                        checked: backend.previewMask
+                        onClicked: backend.setPreviewMask(checked)
+                        leftPadding: 0
+                        implicitHeight: 36
+                    }
+                }
+            }
+            Label {
+                visible: !!backend.controlsError
+                text: backend.controlsError
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: win.ink
+                font.pixelSize: 13
+            }
+        }
+    }
+
     Sheet {
         id: prompt
         objectName: "prompt"
@@ -432,6 +610,7 @@ ApplicationWindow {
                     ["1 – 4", qsTr("Select a built-in scene")],
                     ["R", qsTr("Generate a new variation")],
                     ["T", qsTr("Generate from text")],
+                    ["C", qsTr("Camera controls")],
                     ["M", qsTr("Mirror the camera")],
                     ["V", qsTr("Toggle the virtual camera")],
                     ["F", qsTr("Toggle Clean view")],

@@ -13,6 +13,8 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <linux/videodev2.h>
+#include <linux/uvcvideo.h>
 
 #include "backend.h"
 #include "scenes.h"
@@ -289,6 +291,103 @@ private slots:
         }
     }
 
+    void cameraControlProtocol() {
+        int zoom = 140, writes = 0;
+        unsigned tracking = 1, supported = 1;
+        bool reject = false;
+        CameraControls::Request request = [&](unsigned long op, void *arg) -> int {
+            if (op == VIDIOC_QUERYCTRL) {
+                auto &info = *static_cast<v4l2_queryctrl *>(arg);
+                if (info.id == V4L2_CID_ZOOM_ABSOLUTE || info.id == V4L2_CID_PAN_ABSOLUTE) {
+                    info.type = V4L2_CTRL_TYPE_INTEGER;
+                    info.minimum = 100;
+                    info.maximum = 300;
+                    info.default_value = 120;
+                    info.step = 10;
+                    if (info.id == V4L2_CID_PAN_ABSOLUTE) info.flags = V4L2_CTRL_FLAG_READ_ONLY;
+                    return 0;
+                }
+#ifdef V4L2_CID_UVC_REGION_OF_INTEREST_AUTO
+                if (info.id == V4L2_CID_UVC_REGION_OF_INTEREST_AUTO) {
+                    info.type = V4L2_CTRL_TYPE_BITMASK;
+                    info.maximum = supported;
+                    return 0;
+                }
+#endif
+                return -1;
+            }
+            auto &control = *static_cast<v4l2_control *>(arg);
+            if (op == VIDIOC_G_CTRL) {
+                control.value = control.id == V4L2_CID_ZOOM_ABSOLUTE ? zoom : int(tracking);
+                return 0;
+            }
+            if (op != VIDIOC_S_CTRL || reject) return -1;
+            ++writes;
+            if (control.id == V4L2_CID_ZOOM_ABSOLUTE) zoom = control.value;
+            else tracking = control.value;
+            return 0;
+        };
+        auto values = CameraControls::read(request);
+        QCOMPARE(values.keys(), QStringList{"zoom"});
+        QCOMPARE(values["zoom"].toMap()["value"].toInt(), 140);
+        QVERIFY(!CameraControls::write(request, "pan", 110));
+        QVERIFY(!CameraControls::write(request, "invalid", 0));
+        QVERIFY(!CameraControls::write(request, "tracking", 1));
+        QCOMPARE(writes, 0);
+        QVERIFY(CameraControls::write(request, "zoom", 169));
+        QCOMPARE(zoom, 160);
+        QVERIFY(CameraControls::write(request, "zoom", 800));
+        QCOMPARE(zoom, 300);
+        reject = true;
+        QVERIFY(!CameraControls::write(request, "zoom", 120));
+        QCOMPARE(zoom, 300);
+#ifdef V4L2_CID_UVC_REGION_OF_INTEREST_AUTO
+        reject = false;
+        supported |= V4L2_UVC_REGION_OF_INTEREST_AUTO_DETECT_AND_TRACK;
+        QVERIFY(CameraControls::read(request).contains("tracking"));
+        QVERIFY(CameraControls::write(request, "tracking", 1));
+        QCOMPARE(tracking, 0x21u);
+        QVERIFY(CameraControls::read(request)["tracking"].toBool());
+        QVERIFY(CameraControls::write(request, "tracking", 0));
+        QCOMPARE(tracking, 1u);
+#endif
+        CameraControls missing("demo");
+        QVERIFY(missing.read().isEmpty());
+        QVERIFY(!missing.write("zoom", 125));
+    }
+
+    void framingKeepsMaskAligned() {
+        QImage source(Width, Height, QImage::Format_RGB32);
+        source.fill(Qt::black);
+        QPainter painter(&source);
+        painter.drawImage(QRect(200, 160, 560, 560), QImage(PORTRAIT));
+        painter.end();
+        const auto scene = Scenes::render(1, 21);
+        Segmenter model;
+        QImage before, after;
+        model.compose(source, scene, false, false, &before);
+        for (int i = 0; i < 6; ++i)
+            model.compose(source, scene, false, true, &after);
+        QCOMPARE(after.format(), QImage::Format_Grayscale8);
+        QCOMPARE(after.size(), source.size());
+        QVERIFY(before != after);
+        auto coverage = [](const QImage &mask) {
+            int pixels = 0;
+            for (int i = 0; i < Width*Height; ++i)
+                if (mask.constBits()[i] > 160) ++pixels;
+            return pixels;
+        };
+        QVERIFY(coverage(after) > coverage(before));
+        QImage mirrored;
+        const auto composite = model.compose(source, scene, true, false, &mirrored);
+        for (int y = 0; y < Height; y += 16) {
+            for (int x = 0; x < Width; x += 16) {
+                if (mirrored.constScanLine(y)[x] == 0) QCOMPARE(composite.pixel(x,y), scene.pixel(x,y));
+                else if (mirrored.constScanLine(y)[x] == 255) QCOMPARE(composite.pixel(x,y), source.pixel(Width-1-x,y));
+            }
+        }
+    }
+
     void cameraLifecycle() {
         Backend backend(cover(QImage(PORTRAIT)));
         QTRY_VERIFY(backend.gallery() > 0 && backend.camera() == 0);
@@ -314,6 +413,11 @@ private slots:
             QCOMPARE(backend.quality(), quality);
             QVERIFY(backend.live() && backend.notice().isEmpty());
         }
+        backend.setPreviewMask(true);
+        QTRY_COMPARE(backend.image("preview/1").format(), QImage::Format_Grayscale8);
+        QCOMPARE(backend.image("frame/1").format(), QImage::Format_RGB32);
+        backend.setPreviewMask(false);
+        QCOMPARE(backend.image("preview/1"), backend.image("frame/1"));
         backend.setMirror(true);
         QTRY_VERIFY(backend.image("preview") != frame);
         if (backend.processors().size() > 1) {
@@ -575,6 +679,24 @@ private slots:
         QCOMPARE(quality->property("currentIndex").toInt(), int(Segmenter::Balanced));
         QVERIFY(QMetaObject::invokeMethod(quality, "activated", Q_ARG(int, 0)));
         QCOMPARE(backend.quality(), Segmenter::Eco);
+        QVERIFY(backend.resolutions().isEmpty());
+        backend.selectResolution(0);
+        QCOMPARE(backend.resolution(), -1);
+        QTest::keyClick(window, Qt::Key_C);
+        auto *panel = window->findChild<QObject *>("cameraPanel");
+        QVERIFY(panel);
+        QTRY_VERIFY(panel->property("opened").toBool());
+        QVERIFY(backend.controls().isEmpty());
+        QVERIFY(!item(window->contentItem(), "resolution")->isVisible());
+        QVERIFY(!item(window->contentItem(), "tracking")->isVisible());
+        auto *framing = item(window->contentItem(), "autoFrame");
+        QVERIFY(framing && framing->isVisible());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, framing->mapToScene(framing->boundingRect().center()).toPoint());
+        QVERIFY(backend.autoFrame());
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(!backend.running());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!panel->property("visible").toBool());
         QTest::keyClick(window, Qt::Key_3);
         QCOMPARE(backend.style(), 2);
         const auto old = backend.image("preview");

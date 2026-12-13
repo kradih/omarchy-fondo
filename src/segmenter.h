@@ -16,7 +16,8 @@ public:
     static QStringList processors();
     explicit Segmenter(int processor = 0, Quality quality = Balanced);
     ~Segmenter();
-    QImage compose(const QImage &source, const QImage &background, bool mirror = false);
+    QImage compose(const QImage &source, const QImage &background, bool mirror = false,
+                   bool autoFrame = false, QImage *previewMask = nullptr);
 
 private:
     int processor;

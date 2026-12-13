@@ -6,12 +6,14 @@
 #include <QJsonObject>
 #include <QRandomGenerator>
 #include <QtConcurrentRun>
+#include <algorithm>
 #include <cmath>
 #include <turbojpeg.h>
 
 namespace {
 struct Render {
     QImage frame;
+    QImage mask;
     bool damaged = false;
 };
 
@@ -37,19 +39,8 @@ QImage decode(QVideoFrame frame) {
     return result;
 }
 
-QCameraFormat preferredFormat(const QCameraDevice &camera) {
-    double best = 1e9;
-    QCameraFormat choice;
-    for (const auto &f : camera.videoFormats()) {
-        auto s = f.resolution();
-        double score = std::abs(s.width()-Width) + std::abs(s.height()-Height)
-            + std::abs(30-f.maxFrameRate()) * (f.maxFrameRate()<25 ? 150 : 4);
-        if (score < best) {
-            best = score;
-            choice = f;
-        }
-    }
-    return choice;
+double ratePenalty(const QCameraFormat &f) {
+    return std::abs(30-f.maxFrameRate()) * (f.maxFrameRate() < 25 ? 150 : 4);
 }
 }
 
@@ -149,7 +140,86 @@ void Backend::refresh() {
             }
         }
     }
+    updateFormats();
     emit sourcesChanged();
+}
+
+void Backend::updateFormats() {
+    formats.clear();
+    formatIndex = -1;
+    const auto camera = inputs.value(selected);
+    const auto preferred = chosenSizes.value(camera.id(), QSize(Width, Height));
+    double best = 1e9;
+    for (const auto &f : camera.videoFormats()) {
+        const QSize size = f.resolution();
+        const auto found = std::find_if(formats.begin(), formats.end(), [&](const QCameraFormat &other) {
+            return other.resolution() == size;
+        });
+        if (found == formats.end()) formats.append(f);
+        else if (ratePenalty(f) < ratePenalty(*found)) *found = f;
+    }
+    for (int i = 0; i < formats.size(); ++i) {
+        const auto &f = formats[i];
+        const QSize size = f.resolution();
+        double score = std::abs(size.width()-Width) + std::abs(size.height()-Height) + ratePenalty(f);
+        if (chosenSizes.contains(camera.id()) && size == preferred) score = -1;
+        if (score < best) {
+            best = score;
+            formatIndex = i;
+        }
+    }
+    if (hardware) openControls();
+}
+
+QStringList Backend::resolutions() const {
+    QStringList choices;
+    for (const auto &format : formats) {
+        const QSize s = format.resolution();
+        choices << tr("%1 × %2 · %3 fps").arg(s.width()).arg(s.height()).arg(qRound(format.maxFrameRate()));
+    }
+    return choices;
+}
+
+void Backend::selectResolution(int index) {
+    if (active || index < 0 || index >= formats.size()) return;
+    formatIndex = index;
+    chosenSizes.insert(inputs.at(selected).id(), formats[index].resolution());
+    emit sourcesChanged();
+}
+
+void Backend::openControls() {
+    hardware = std::make_unique<CameraControls>(inputs.value(selected).id());
+    settings = hardware->read();
+    settingsError.clear();
+    emit controlsChanged();
+}
+
+void Backend::closeControls() {
+    hardware.reset();
+    settings.clear();
+    settingsError.clear();
+    emit controlsChanged();
+}
+
+void Backend::setControl(const QString &name, int value) {
+    if (!hardware || !settings.contains(name)) return;
+    settingsError = hardware->write(name, value) ? QString()
+        : tr("The camera rejected this change. Check the current value or try again with capture stopped.");
+    settings = hardware->read();
+    emit controlsChanged();
+}
+
+void Backend::setAutoFrame(bool enabled) {
+    framing = enabled;
+    emit statusChanged();
+}
+
+void Backend::setPreviewMask(bool enabled) {
+    showMask = enabled;
+    if (!showMask) mask = {};
+    ++serial;
+    emit statusChanged();
+    emit frameChanged();
 }
 
 bool Backend::hasCustom() const { return backgrounds.size() > Scenes::Count; }
@@ -157,6 +227,7 @@ bool Backend::hasCustom() const { return backgrounds.size() > Scenes::Count; }
 QImage Backend::image(const QString &id) const {
     if (id.startsWith("tile/"))
         return backgrounds.value(id.section('/', 1, 1).toInt()).scaled(304,171,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+    if (live() && showMask && id.startsWith("preview") && !mask.isNull()) return mask;
     return live() ? composite : backgrounds.value(scene);
 }
 
@@ -201,6 +272,7 @@ void Backend::regenerate() {
 void Backend::selectCamera(int index) {
     if (active || index < 0 || index >= names.size()) return;
     selected = index;
+    updateFormats();
     dismiss();
     emit sourcesChanged();
 }
@@ -247,7 +319,7 @@ void Backend::toggle() {
     connect(source.get(), &QCamera::errorOccurred, this, [this](QCamera::Error, const QString &text) {
         if (sender() == source.get() && active) stop(tr("Camera error. %1").arg(text));
     }, Qt::QueuedConnection);
-    auto format = preferredFormat(input);
+    const auto format = formats.value(formatIndex);
     if (!format.isNull()) source->setCameraFormat(format);
     capture->setCamera(source.get());
     capture->setVideoSink(sink.get());
@@ -266,6 +338,7 @@ void Backend::stop(const QString &reason) {
     sink.reset();
     source.reset();
     composite = {};
+    mask = {};
     rate = count = 0;
     clock.invalidate();
     ++serial;
@@ -297,13 +370,17 @@ void Backend::submit(const QVideoFrame &frame) {
             } else stop(tr("Could not process video. Check your camera and restart."));
             return;
         }
+        mask = showMask ? rendered.mask : QImage{};
         show(result);
     });
-    job->setFuture(QtConcurrent::run([model,frame,demo=sample,bg=backgrounds[scene],flip=mirrored] {
+    job->setFuture(QtConcurrent::run([model,frame,demo=sample,bg=backgrounds[scene],
+                                      flip=mirrored,framePerson=framing,preview=showMask] {
         try {
             const auto input = demo.isNull() ? decode(frame) : demo;
-            if (input.isNull()) return Render{{}, true};
-            return Render{model->compose(input, bg, flip)};
+            if (input.isNull()) return Render{{}, {}, true};
+            Render result;
+            result.frame = model->compose(input, bg, flip, framePerson, preview ? &result.mask : nullptr);
+            return result;
         } catch (const std::exception &e) {
             qWarning() << "Fondo:" << e.what();
             return Render{};

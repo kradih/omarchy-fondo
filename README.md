@@ -27,6 +27,16 @@ If Fondo is installed, press **Super + Space**, type **Fondo**, and press **Ente
 
 Compare the live frame rate while moving. Studio can be slow on CPUs and integrated GPUs. Changing quality or processor starts a fresh model session and keeps the camera and virtual output running.
 
+### Camera controls
+
+Select a camera and click **Controls** or press **C**. The panel reads the device's current V4L2 settings. Opening the panel does not start capture or write settings.
+
+- **Capture** lists the available input sizes with the frame rate nearest 30 fps preferred for each size. Stop capture to change it. Fondo remembers each camera's choice for this run. Preview and virtual output stay at 1280 × 720.
+- **Camera face tracking** appears when a USB camera advertises the UVC automatic detection and tracking flag. This asks the camera to track faces. The firmware determines how it responds. Fondo receives no person mask from this control.
+- On a compatible **Apple Studio Display**, look for face tracking, zoom, pan and tilt. Other webcams may offer brightness, contrast, saturation and sharpness. Release a slider to apply the change or select **Reset** for the device default. Hardware changes can persist and affect other apps.
+- **Auto-frame in Fondo** uses the detected silhouette to crop and centre the person smoothly while keeping the scene fixed. It works independently of camera hardware. Try one framing method at a time.
+- **Show mask in preview only** displays person opacity in white against black. Clean view and the virtual camera keep the normal composite.
+
 ### Use it in Google Meet
 
 1. [Set up the V4L2 device](#set-up-the-v4l2-device) once. You can skip this if it is already installed.
@@ -111,6 +121,7 @@ Click **Start camera**. In demo mode, the specified picture is the only input. Y
 | Key | Action |
 | --- | --- |
 | Space | Start or stop the camera |
+| C | Open camera controls |
 | 1–4 | Select a built-in scene |
 | R | Generate another variation |
 | T | Open the text prompt |
@@ -141,9 +152,16 @@ Fondo processes one frame at a time and skips new frames while busy to keep late
 
 ## Development
 
-`bin/test` builds the application and runs offscreen Qt tests. They cover scene generation, portrait segmentation, device switching, a simulated Fantasi response, shortcuts and the real QML window. The suite compares available hardware GPUs with CPU output. It never opens a physical camera.
+`bin/test` builds the application and runs offscreen Qt tests. They cover scene generation, portrait movement across quality modes, simulated V4L2 controls, framing, mask preview, device switching, a simulated Fantasi response, shortcuts and the real QML window. The suite compares available hardware GPUs with CPU output. It never opens a physical camera.
 
-To explicitly test **every attached camera** locally, use the separate hardware check. It opens each camera briefly and reports processed frame counts without writing pictures or publishing a stream.
+To inspect the formats and supported controls without capturing images or writing hardware settings, use the read-only hardware check.
+
+```sh
+cmake --build build --target fondo_cameras
+QT_FORCE_STDERR_LOGGING=1 QT_QPA_PLATFORM=offscreen ./build/fondo_cameras --controls
+```
+
+To explicitly test **every attached camera** locally, run the hardware check without `--controls`. It opens each camera briefly and reports processed frame counts without writing pictures or publishing a stream.
 
 ```sh
 cmake --build build --target fondo_cameras

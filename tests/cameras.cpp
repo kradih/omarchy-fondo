@@ -11,6 +11,27 @@ int main(int argc, char **argv) {
         qCritical() << "No cameras detected";
         return 1;
     }
+    if (app.arguments().contains("--controls")) {
+        const auto cameras = backend.cameras();
+        for (int i = 0; i < cameras.size(); ++i) {
+            backend.selectCamera(i);
+            backend.openControls();
+            const auto sizes = backend.resolutions();
+            qInfo() << cameras.at(i) << sizes << backend.controls().keys();
+            backend.closeControls();
+            if (!backend.controls().isEmpty() || backend.running()) return 1;
+            if (sizes.isEmpty()) continue;
+            const int initial = backend.resolution();
+            if (initial < 0 || initial >= sizes.size()) return 1;
+            const int other = (initial + 1) % sizes.size();
+            backend.selectResolution(other);
+            backend.selectCamera((i + 1) % cameras.size());
+            backend.selectCamera(i);
+            if (backend.resolution() != other || backend.resolutions() != sizes) return 1;
+            backend.selectResolution(initial);
+        }
+        return 0;
+    }
     const auto processors = Segmenter::processors();
     QTest::qWaitFor([&] { return processors == backend.processors(); }, 5000);
     const auto cameras = backend.cameras();

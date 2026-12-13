@@ -1,10 +1,12 @@
 #pragma once
 
+#include "cameracontrols.h"
 #include "segmenter.h"
 #include "virtualcamera.h"
 
 #include <QCamera>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QMediaCaptureSession>
 #include <QMediaDevices>
 #include <QProcess>
@@ -19,6 +21,12 @@ class Backend : public QObject {
     Q_PROPERTY(int camera READ camera NOTIFY sourcesChanged)
     Q_PROPERTY(int processor READ processor NOTIFY sourcesChanged)
     Q_PROPERTY(int quality READ quality NOTIFY sourcesChanged)
+    Q_PROPERTY(QStringList resolutions READ resolutions NOTIFY sourcesChanged)
+    Q_PROPERTY(int resolution READ resolution NOTIFY sourcesChanged)
+    Q_PROPERTY(QVariantMap controls READ controls NOTIFY controlsChanged)
+    Q_PROPERTY(QString controlsError READ controlsError NOTIFY controlsChanged)
+    Q_PROPERTY(bool autoFrame READ autoFrame NOTIFY statusChanged)
+    Q_PROPERTY(bool previewMask READ previewMask NOTIFY statusChanged)
     Q_PROPERTY(int style READ style NOTIFY galleryChanged)
     Q_PROPERTY(int gallery READ gallery NOTIFY galleryChanged)
     Q_PROPERTY(int revision READ revision NOTIFY frameChanged)
@@ -41,6 +49,12 @@ public:
     int camera() const { return selected; }
     int processor() const { return device; }
     int quality() const { return mode; }
+    QStringList resolutions() const;
+    int resolution() const { return formatIndex; }
+    QVariantMap controls() const { return settings; }
+    QString controlsError() const { return settingsError; }
+    bool autoFrame() const { return framing; }
+    bool previewMask() const { return showMask; }
     int style() const { return scene; }
     int gallery() const { return generation; }
     int revision() const { return serial; }
@@ -57,6 +71,12 @@ public:
     QImage image(const QString &id) const;
 
     Q_INVOKABLE void selectCamera(int index);
+    Q_INVOKABLE void selectResolution(int index);
+    Q_INVOKABLE void openControls();
+    Q_INVOKABLE void closeControls();
+    Q_INVOKABLE void setControl(const QString &name, int value);
+    Q_INVOKABLE void setAutoFrame(bool enabled);
+    Q_INVOKABLE void setPreviewMask(bool enabled);
     Q_INVOKABLE void selectProcessor(int index);
     Q_INVOKABLE void selectQuality(int index);
     Q_INVOKABLE void choose(int index);
@@ -68,6 +88,7 @@ public:
     Q_INVOKABLE void dismiss();
 
 signals:
+    void controlsChanged();
     void sourcesChanged();
     void statusChanged();
     void galleryChanged();
@@ -77,6 +98,7 @@ private:
     void resetSession();
     void discover();
     void refresh();
+    void updateFormats();
     void stop(const QString &reason = {});
     void submit(const QVideoFrame &frame);
     void show(const QImage &frame);
@@ -89,7 +111,14 @@ private:
     Segmenter::Quality mode = Segmenter::Balanced;
     QImage sample;
     QList<QImage> backgrounds;
-    QImage composite;
+    QImage composite, mask;
+    bool framing = false, showMask = false;
+    int formatIndex = -1;
+    QList<QCameraFormat> formats;
+    QHash<QByteArray, QSize> chosenSizes;
+    std::unique_ptr<CameraControls> hardware;
+    QVariantMap settings;
+    QString settingsError;
     int scene = 0, generation = 0, serial = 0, count = 0, rate = 0;
     bool processing = false, active = false, mirrored = false, ready = false, busy = false, rendering = false;
     QString message;
