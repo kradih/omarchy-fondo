@@ -21,8 +21,31 @@
 #include "segmenter.h"
 #include "theme.h"
 #include "translator.h"
+#include "tray.h"
 
 namespace {
+
+// Pretend to be a virtual camera client. Never advertise a device from tests.
+struct TestCamera : VirtualCamera {
+    bool start() override {
+        emit available();
+        return true;
+    }
+    void push(const QImage &frame) override {
+        if (!frame.isNull()) ++frames;
+    }
+    int frames = 0;
+};
+
+struct TestBackend : Backend {
+    TestBackend() : Backend(cover(QImage(PORTRAIT))) {}
+    std::unique_ptr<VirtualCamera> createOutput() override {
+        auto camera = std::make_unique<TestCamera>();
+        client = camera.get();
+        return camera;
+    }
+    QPointer<TestCamera> client;
+};
 
 bool write(const QString &path, const QByteArray &contents) {
     QFile file(path);
@@ -438,17 +461,58 @@ private slots:
         }
     }
 
+    void idleUntilRequested() {
+        TestBackend backend;
+        backend.toggle();
+        QTRY_VERIFY(backend.idle());
+        QVERIFY(backend.running() && backend.published());
+        QVERIFY(!backend.capturing() && !backend.live());
+        QCOMPARE(backend.gallery(), 0);
+        QCOMPARE(backend.camera(), -1);
+        QCOMPARE(backend.client->frames, 0);
+
+        // A brief request may end before asynchronous discovery finishes.
+        emit backend.client->demandChanged(true);
+        emit backend.client->demandChanged(false);
+        QTRY_VERIFY(backend.gallery() > 0 && backend.idle());
+        QTRY_COMPARE(backend.processors(), Segmenter::processors());
+        backend.selectProcessor(0);
+        QCOMPARE(backend.client->frames, 0);
+        for (int i = 0; i < 2; ++i) {
+            const int before = backend.client->frames;
+            emit backend.client->demandChanged(true);
+            QTRY_VERIFY_WITH_TIMEOUT(backend.client->frames > before + 1, 12000);
+            QVERIFY(backend.live() && !backend.idle());
+            emit backend.client->demandChanged(false);
+            QTRY_VERIFY(backend.idle());
+            QVERIFY(backend.published() && !backend.capturing() && !backend.live());
+            QCOMPARE(backend.fps(), 0);
+            const int after = backend.client->frames;
+            QTest::qWait(150);
+            QCOMPARE(backend.client->frames, after);
+        }
+        emit backend.client->demandChanged(true);
+        backend.toggle();
+        QVERIFY(!backend.client && !backend.running());
+        backend.toggle();
+        QTRY_VERIFY(backend.idle());
+        QVERIFY(!backend.capturing());
+        emit backend.client->failed();
+        QTRY_VERIFY(!backend.running());
+        QVERIFY(!backend.notice().isEmpty());
+    }
+
     void cameraLifecycle() {
-        Backend backend(cover(QImage(PORTRAIT)));
+        TestBackend backend;
+        backend.prepare();
         QTRY_VERIFY(backend.gallery() > 0 && backend.camera() == 0);
         QTRY_COMPARE(backend.processors(), Segmenter::processors());
         backend.selectProcessor(0);
         QCOMPARE(backend.processor(), 0);
-        backend.publish(true);
-        QVERIFY(!backend.publishing());
         backend.choose(2);
         QCOMPARE(backend.style(), 2);
         backend.toggle();
+        emit backend.client->demandChanged(true);
         QTRY_VERIFY_WITH_TIMEOUT(backend.live(), 12000);
         const auto frame = backend.image("preview");
         QVERIFY(!frame.isNull());
@@ -494,6 +558,7 @@ private slots:
                            "printf '{\"path\":\"%s/result.png\"}' \"${0%/*}\"\n"));
         QVERIFY(QFile::setPermissions(fake, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
         Backend backend(cover(QImage(PORTRAIT)));
+        backend.prepare();
         QTRY_VERIFY(backend.gallery() > 0);
         const QByteArray path = qgetenv("PATH");
         qputenv("PATH", bin.path().toUtf8());
@@ -692,13 +757,96 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
+    void traySharesCameraSession() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        TestBackend backend;
+        QStringList warnings;
+        QQmlApplicationEngine engine;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors) warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.addImageProvider("fondo", new PreviewProvider(backend));
+        engine.setInitialProperties({{"trayAvailable", true}, {"visible", false}});
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && !window->isVisible());
+        auto *panel = window->findChild<QQuickWindow *>("trayPanel");
+        QVERIFY(panel && !panel->isVisible());
+
+        // Drive the real tray actions without registering with the desktop.
+        Tray tray(backend, *window, *panel);
+        const auto actions = tray.contextMenu()->actions();
+        auto *start = actions.first();
+        const auto offIcon = tray.icon().cacheKey();
+        QVERIFY(!tray.icon().isNull());
+        QTRY_VERIFY(start->isEnabled());
+        QVERIFY(!backend.running());
+        QCOMPARE(start->text(), "Start camera");
+        backend.toggle();
+        QTRY_VERIFY(backend.idle());
+        const auto idleIcon = tray.icon().cacheKey();
+        QVERIFY(offIcon != idleIcon);
+        QVERIFY(tray.toolTip().contains("Idle"));
+        tray.activated(QSystemTrayIcon::Trigger);
+        QVERIFY(QTest::qWaitForWindowExposed(panel));
+        QVERIFY(!window->isVisible());
+        QTRY_VERIFY(backend.gallery() > 0);
+        backend.selectProcessor(0);
+        auto click = [](QQuickWindow *surface, const QString &name) {
+            auto *control = item(surface->contentItem(), name);
+            QVERIFY2(control && control->isVisible() && control->isEnabled(), qPrintable(name));
+            QTest::mouseClick(surface, Qt::LeftButton, Qt::NoModifier,
+                              control->mapToScene(control->boundingRect().center()).toPoint());
+        };
+        click(panel, "trayScene2");
+        QCOMPARE(backend.style(), 2);
+        click(panel, "trayMirror");
+        click(panel, "trayFollow");
+        QVERIFY(backend.mirror() && backend.autoFrame());
+        QVERIFY(backend.idle() && !backend.capturing());
+        QCOMPARE(start->text(), "Stop camera");
+        emit backend.client->demandChanged(true);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.live(), 12000);
+        QVERIFY(idleIcon != tray.icon().cacheKey());
+        QVERIFY(tray.toolTip().contains("Live"));
+        click(panel, "trayOpen");
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QVERIFY(!panel->isVisible());
+        QVERIFY(item(window->contentItem(), "followPerson")->property("checked").toBool());
+        QCOMPARE(item(window->contentItem(), "startButton")->property("text").toString(), "Stop camera");
+        click(window, "hideToTray");
+        QVERIFY(!window->isVisible() && backend.live());
+        start->trigger();
+        QVERIFY(!backend.running());
+        QCOMPARE(tray.icon().cacheKey(), offIcon);
+        start->trigger();
+        QVERIFY(backend.running());
+        actions.at(1)->trigger();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QVERIFY(window->close());
+        QVERIFY(backend.running());
+        tray.activated(QSystemTrayIcon::Trigger);
+        QVERIFY(QTest::qWaitForWindowActive(panel));
+        click(panel, "trayCapture");
+        QVERIFY(!backend.running());
+        click(panel, "trayCapture");
+        QTRY_VERIFY(backend.idle() && !backend.capturing());
+        QTest::keyClick(panel, Qt::Key_Escape);
+        QTRY_VERIFY(!panel->isVisible());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
     void windowLoadsAndAnswersTheKeyboard() {
         // A temp language and theme, so the test never depends on the desktop's.
         QTemporaryDir dir;
         Translator translator(dir.path() + "/language");
         QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
-        Backend backend(cover(QImage(PORTRAIT)));
+        TestBackend backend;
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -718,6 +866,7 @@ private slots:
         window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window));
 
+        QVERIFY(!item(window->contentItem(), "hideToTray")->isVisible());
         QTRY_VERIFY(backend.gallery() > 0);
         QTRY_COMPARE(backend.processors(), Segmenter::processors());
         backend.selectProcessor(0);
@@ -759,6 +908,8 @@ private slots:
         QTest::keyClick(window, Qt::Key_R);
         QTRY_VERIFY(backend.image("preview") != old);
         QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(backend.idle());
+        emit backend.client->demandChanged(true);
         QTRY_VERIFY(backend.live());
         QTest::keyClick(window, Qt::Key_F);
         QCOMPARE(window->property("clean").toBool(), true);

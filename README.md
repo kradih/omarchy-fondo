@@ -10,12 +10,26 @@ The screenshot uses a [public domain NASA portrait of Eileen Collins](https://sc
 
 ## Quick start
 
-If Fondo is installed, press **Super + Space**, type **Fondo**, and press **Enter**. You can also run `fondo` in a terminal.
+Launch **Fondo** from the app launcher or run `fondo`. It starts in the system tray with the virtual camera available. Click the camera icon to open the panel. You can change the background, mirror your image and turn on **Follow me** here.
+
+![Fondo tray panel waiting for a video app](docs/tray.png)
+
+| Tray icon | State | What happens |
+| --- | --- | --- |
+| Blue | Idle | The virtual camera is available. The webcam is off and Fondo produces no frames. |
+| Green | Capturing | An app has requested video. The panel shows the live composite once the first frame arrives. |
+| Grey | Camera off | The virtual camera is stopped. Click **Start camera** to make it available again. |
+
+Right-click for **Start camera** or **Stop camera**, **Open Fondo** and **Quit**. Closing the window keeps the camera service in the tray. **Quit** shuts it down. If there is no system tray, Fondo opens the full window and exits when you close it.
+
+### Set up your camera
+
+Select **Open Fondo** for the full controls. Running `fondo` again reopens the existing session. Use `fondo --window` to show the window on the first launch.
 
 1. Choose a **Camera**. Fondo lists the video inputs available to Qt Multimedia, including built-in cameras and USB webcams.
 2. Choose a **Processor**. Select **CPU** or a specific **GPU**. Choose a **Quality** mode. You can change both while the camera is running.
 3. Pick **Peaks**, **Aurora**, **Dunes**, or **City**. Click **New variation** to generate another version of that scene.
-4. Click **Start camera**. Check your framing and the live frame rate. To switch cameras, stop capture, select the other camera, and start again.
+4. Choose the virtual camera in your video app. Its preview or call starts capture. Check your framing and the live frame rate in Fondo. When the last reader disconnects, Fondo releases the webcam and returns to **Idle**. You can switch cameras while idle.
 
 ### Choose the quality
 
@@ -40,12 +54,12 @@ Select a camera and click **Controls** or press **C**. Fondo checks the tracking
 ### Use it in Google Meet
 
 1. [Set up the V4L2 device](#set-up-the-v4l2-device) once. You can skip this if it is already installed.
-2. Start the camera in Fondo and turn on **Virtual camera**. Check that the status reads **V4L2 · 1280 × 720**.
+2. Check that the tray panel shows **V4L2**. If the camera is off, click **Start camera**.
 3. In Google Meet, open **Settings → Video → Camera** and choose **Fondo Virtual Camera**. Leave Fondo running. If you already opened Meet, reopen the camera menu or refresh the Meet tab before joining.
 
 Choose your physical camera only inside Fondo. Selecting the same webcam in Meet can give a camera-unavailable error because Fondo already has it open.
 
-If the status says **PipeWire**, Fondo could not find a dedicated V4L2 device. PipeWire-aware apps may list it as **Fondo**. For screen sharing, press **F** and share the window. **Esc** brings the controls back.
+If the status says **PipeWire**, Fondo could not find a dedicated V4L2 device. PipeWire-aware apps may list it as **Fondo**. For screen sharing during capture, press **F** and share the window. **Esc** brings the controls back. While idle, the window shows only the background.
 
 ### Set up the V4L2 device
 
@@ -56,7 +70,7 @@ omarchy pkg add linux-omarchy-headers v4l2loopback-dkms
 sudo modprobe v4l2loopback exclusive_caps=1 card_label="Fondo Virtual Camera"
 ```
 
-The label **Fondo Virtual Camera** must match exactly. The device number can vary. With `exclusive_caps=1`, Chromium sees the device as a camera while Fondo is writing frames to it. This is expected to change when you turn the switch off.
+The label **Fondo Virtual Camera** must match exactly. The device number can vary. With `exclusive_caps=1`, Chromium sees the device as a camera even when Fondo is idle. **Stop camera** removes it from the list. Use a driver with client usage events, such as v4l2loopback 0.15.4.
 
 If the module is already loaded for another application, keep its existing configuration and add a separate device with this label. Passing new options to an already loaded module does not reconfigure it.
 
@@ -90,7 +104,7 @@ On Omarchy, install any missing build dependencies.
 
 ```sh
 omarchy pkg add base-devel git cmake python-onnx qt6-base qt6-declarative qt6-multimedia \
-  qt6-multimedia-ffmpeg qt6-svg qt6-wayland libpipewire libyuv libjpeg-turbo \
+  qt6-multimedia-ffmpeg qt6-svg qt6-wayland layer-shell-qt libpipewire libyuv libjpeg-turbo \
   vulkan-icd-loader
 ```
 
@@ -106,21 +120,29 @@ fondo
 
 If your shell does not include `~/.local/bin` in its search path, launch `~/.local/bin/fondo` directly. To try the app without installing it, run `./build/fondo`.
 
+The optional `layer-shell-qt` dependency positions the panel in the top right of the active monitor under Hyprland. Without it, the window manager places the panel.
+
 The first build downloads both models, ONNX Runtime, ncnn, the pnnx converter and the demo portrait. CMake verifies their SHA-256 hashes. The Studio conversion uses Python with the ONNX module at build time. If the module is missing, CMake uses uv to run the converter in an isolated environment. The application embeds MediaPipe and installs the Studio model under share/fondo alongside its separate license under share/licenses/fondo. The build downloads stay in `build/`.
+
+### Start at login
+
+With the installed `fondo` on your PATH, run `bin/enable-autostart`. It writes an XDG autostart entry at `~/.config/autostart/fondo.desktop` with the full executable path and `--tray`. This lets Fondo start while the bar is loading. Remove that entry to disable automatic startup. On Omarchy, you can pin Fondo from the tray menu to keep the camera visible.
 
 ### Try it without a webcam
 
+Quit any running copy of Fondo first so the demo can use the virtual device.
+
 ```sh
-./build/fondo --demo build/astronaut.png
+./build/fondo --window --demo build/astronaut.png
 ```
 
-Click **Start camera**. In demo mode, the specified picture is the only input. You can compare processors, cycle through scenes and try the virtual camera without opening a physical camera.
+Select the virtual camera in a video app to start the demo. The specified picture is the only input. You can compare processors, cycle through scenes and try the virtual camera without opening a physical camera.
 
 ## Shortcuts
 
 | Key | Action |
 | --- | --- |
-| Space | Start or stop the camera |
+| Space | Start or stop the virtual camera |
 | C | Open camera controls |
 | 1–4 | Select a built-in scene |
 | R | Generate another variation |
@@ -128,7 +150,7 @@ Click **Start camera**. In demo mode, the specified picture is the only input. Y
 | M | Mirror the person in the preview and output |
 | V | Toggle the virtual camera |
 | F or double-click the preview | Toggle Clean view |
-| Esc | Exit Clean view or close a dialog |
+| Esc | Exit Clean view, dismiss the tray panel or close a dialog |
 | ? | Show the shortcut list |
 | Q | Quit |
 
@@ -140,11 +162,13 @@ Studio runs [Robust Video Matting](https://github.com/PeterL1n/RobustVideoMattin
 
 The processor control applies to segmentation. Fantasi manages its own model separately. Fondo initially selects the highest-rated Vulkan device reported by ncnn, or the CPU when no hardware GPU is available. If GPU inference fails, Fondo reports the error and tries the CPU. A busy GPU can be slower than the CPU. Use the live frame rate to compare.
 
-Fondo processes one frame at a time and skips new frames while busy to keep latency low. Fondo sends YUYV frames to its dedicated V4L2 loopback device. On systems without that device it publishes I420 video through PipeWire. Both outputs use 1280 × 720 at a nominal 30 fps. Actual frame delivery depends on the camera and system load.
+Fondo subscribes to v4l2loopback client usage events and starts the output stream without queuing a frame. On systems without the dedicated device, it listens for PipeWire stream state changes. Both paths wait for a reader before opening the webcam. Disconnecting the last reader stops capture, releases the segmentation session and clears the preview.
+
+Fondo processes one frame at a time and skips new frames while busy to keep latency low. It sends YUYV frames to V4L2 or I420 video through PipeWire. Both outputs use 1280 × 720 at a nominal 30 fps. Actual frame delivery depends on the camera and system load.
 
 ## Privacy and limitations
 
-- Capture and virtual output start off. Fondo processes camera frames locally in memory and does not record video or audio.
+- The virtual camera starts enabled. Any local app with camera access can request video, including a settings preview. Use **Stop camera** to prevent capture. Fondo processes frames locally in memory and does not record video or audio.
 - Virtual output makes the composite available to local apps with camera access. **From text** passes your prompt to Fantasi. Camera frames stay out of that request.
 - Segmentation can miss hair, fast-moving hands, or objects. Check the preview before sharing anything sensitive.
 - Fondo skips incomplete MJPEG frames. If the preview stutters, try another camera, a direct USB connection, or a different processor.
@@ -152,7 +176,7 @@ Fondo processes one frame at a time and skips new frames while busy to keep late
 
 ## Development
 
-`bin/test` builds the application and runs offscreen Qt tests. They cover scene generation, portrait movement across quality modes, simulated V4L2 controls, framing, mask preview, device switching, a simulated Fantasi response, shortcuts and the real QML window. The suite compares available hardware GPUs with CPU output. It never opens a physical camera.
+`bin/test` builds the application and runs offscreen Qt tests. They cover reader connections and idle transitions, tray controls, scene generation, portrait movement across quality modes, simulated V4L2 controls, framing, mask preview, device switching, a simulated Fantasi response, shortcuts and the real QML window. The suite compares available hardware GPUs with CPU output. It never opens a physical camera.
 
 To inspect the formats and supported controls without capturing images or writing hardware settings, use the read-only hardware check.
 

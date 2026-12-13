@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+
+# The login manager may search a shorter PATH than the desktop session.
+binary=$(type -P fondo || true)
+if [[ -z "$binary" ]]; then
+  echo "Install Fondo and add its directory to PATH first." >&2
+  exit 1
+fi
+
+directory="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+mkdir -p "$directory"
+cat > "$directory/fondo.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Fondo
+Comment=Make the virtual camera available on demand
+Exec="$binary" --tray
+Icon=fondo
+Terminal=false
+EOF

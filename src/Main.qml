@@ -18,6 +18,8 @@ ApplicationWindow {
     Material.background: theme.background
 
     property bool clean: false
+    property bool trayAvailable: false
+    onVisibleChanged: if (visible) backend.prepare()
     readonly property color ink: theme.foreground
     readonly property color subtle: Qt.alpha(ink, 0.79)
     readonly property color line: Qt.alpha(ink, 0.20)
@@ -26,14 +28,29 @@ ApplicationWindow {
     readonly property bool dialogOpen: prompt.visible || help.visible || cameraPanel.visible
     readonly property var labels: [qsTr("Peaks"), qsTr("Aurora"), qsTr("Dunes"), qsTr("City"), qsTr("Custom")]
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    readonly property string cameraStatus: backend.live ? qsTr("Live") : backend.idle ? qsTr("Idle")
+                                           : backend.running ? qsTr("Starting…") : qsTr("Camera off")
 
-    Shortcut { sequence: "Space"; enabled: !win.dialogOpen; onActivated: backend.toggle() }
+    Action {
+        id: capture
+        text: backend.running ? qsTr("Stop camera") : qsTr("Start camera")
+        onTriggered: backend.toggle()
+    }
+
+    TrayPanel {
+        objectName: "trayPanel"
+        captureAction: capture
+        sceneNames: win.labels
+        cameraStatus: win.cameraStatus
+    }
+
+    Shortcut { sequence: "Space"; enabled: !win.dialogOpen && capture.enabled; onActivated: capture.trigger() }
     Shortcut { sequence: "C"; enabled: !win.dialogOpen && !win.clean && backend.camera >= 0; onActivated: cameraPanel.open() }
     Shortcut { sequence: "Q"; enabled: !win.dialogOpen; onActivated: Qt.quit() }
     Shortcut { sequence: "F"; enabled: !win.dialogOpen; onActivated: win.clean = !win.clean }
     Shortcut { sequence: "Escape"; enabled: !win.dialogOpen && win.clean; onActivated: win.clean = false }
     Shortcut { sequence: "M"; enabled: !win.dialogOpen; onActivated: backend.setMirror(!backend.mirror) }
-    Shortcut { sequence: "V"; enabled: !win.dialogOpen && backend.live; onActivated: backend.publish(!backend.publishing) }
+    Shortcut { sequence: "V"; enabled: !win.dialogOpen; onActivated: capture.trigger() }
     Shortcut { sequence: "R"; enabled: !win.dialogOpen; onActivated: backend.regenerate() }
     Shortcut { sequence: "T"; enabled: !win.dialogOpen && !backend.generating; onActivated: prompt.open() }
     Shortcut { sequence: "1"; enabled: !win.dialogOpen; onActivated: backend.choose(0) }
@@ -123,9 +140,12 @@ ApplicationWindow {
                 Image { source: "qrc:/fondo.svg"; sourceSize.width: 36; sourceSize.height: 36 }
                 Label { text: "Fondo"; font.pixelSize: 25; font.bold: true; color: win.ink }
                 Item { Layout.fillWidth: true }
-                Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 4; color: backend.live ? "#4cce92" : win.subtle }
+                Rectangle {
+                    implicitWidth: 8; implicitHeight: 8; radius: 4
+                    color: backend.live ? "#4cce92" : backend.idle ? "#409cff" : win.subtle
+                }
                 Label {
-                    text: backend.live ? qsTr("Live") : backend.running ? qsTr("Starting…") : qsTr("Camera off")
+                    text: win.cameraStatus
                     color: win.ink
                     font.pixelSize: 14
                 }
@@ -136,6 +156,12 @@ ApplicationWindow {
                     font.pixelSize: 13
                 }
                 Rectangle { Layout.leftMargin: 5; Layout.rightMargin: 5; implicitWidth: 1; implicitHeight: 22; color: win.line }
+                ActionButton {
+                    objectName: "hideToTray"
+                    visible: win.trayAvailable
+                    text: qsTr("Hide to tray")
+                    onClicked: win.hide()
+                }
                 ActionButton { text: qsTr("Clean view"); onClicked: win.clean = true }
                 ActionButton { text: "?"; implicitWidth: 36; leftPadding: 0; rightPadding: 0; onClicked: help.open() }
             }
@@ -158,7 +184,7 @@ ApplicationWindow {
                         Image {
                             anchors.fill: parent
                             fillMode: Image.PreserveAspectFit
-                            source: win.clean || backend.gallery === 0 ? "" : "image://fondo/preview/" + backend.revision
+                            source: !win.visible || win.clean || backend.gallery === 0 ? "" : "image://fondo/preview/" + backend.revision
                             cache: false
                         }
                         TapHandler { onDoubleTapped: win.clean = true }
@@ -250,7 +276,7 @@ ApplicationWindow {
                             Heading { text: qsTr("Camera") }
                             Item { Layout.fillWidth: true }
                             Label {
-                                visible: backend.running && backend.cameras.length > 1
+                                visible: backend.capturing && backend.cameras.length > 1
                                 text: qsTr("Stop to switch")
                                 color: win.subtle
                                 font.pixelSize: 12
@@ -271,7 +297,7 @@ ApplicationWindow {
                             model: backend.cameras
                             currentIndex: backend.camera
                             displayText: count ? currentText : qsTr("No camera detected")
-                            enabled: count > 0 && !backend.running
+                            enabled: count > 0 && !backend.capturing
                             onActivated: index => backend.selectCamera(index)
                         }
                         Heading { text: qsTr("Processor"); Layout.topMargin: 6 }
@@ -326,24 +352,11 @@ ApplicationWindow {
                             objectName: "startButton"
                             Layout.fillWidth: true
                             primary: true
-                            text: backend.running ? qsTr("Stop camera") : qsTr("Start camera")
-                            enabled: backend.running || (backend.camera >= 0 && backend.gallery > 0)
-                            onClicked: backend.toggle()
+                            action: capture
                         }
                         Item { Layout.fillHeight: true; Layout.maximumHeight: 32 }
                         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: win.line }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Heading { text: qsTr("Virtual camera") }
-                            Item { Layout.fillWidth: true }
-                            Switch {
-                                objectName: "publish"
-                                enabled: backend.live
-                                checked: backend.publishing
-                                onClicked: backend.publish(checked)
-                                rightPadding: 0
-                            }
-                        }
+                        Heading { text: qsTr("Virtual camera") }
                         Label {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
@@ -352,8 +365,16 @@ ApplicationWindow {
                             lineHeight: 1.2
                             text: backend.published && backend.loopback ? qsTr("Choose Fondo Virtual Camera in Google Meet or another video app.")
                                   : backend.published ? qsTr("Choose Fondo in a PipeWire app. For Chromium, set up v4l2loopback as described in the README.")
-                                  : backend.publishing ? qsTr("Connecting…")
-                                  : qsTr("Turn this on to use your processed video as a camera in another app.")
+                                  : backend.running ? qsTr("Connecting…")
+                                  : qsTr("Start the virtual camera to make it available to other apps.")
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            visible: backend.idle
+                            text: qsTr("The webcam stays off until an app requests video.")
+                            color: win.ink
+                            font.pixelSize: 13
                         }
                         Item { Layout.fillHeight: true }
                         Label {
@@ -361,7 +382,7 @@ ApplicationWindow {
                             font.pixelSize: 12
                             color: win.subtle
                             text: backend.published && backend.loopback ? qsTr("V4L2  ·  1280 × 720")
-                                  : backend.published ? qsTr("PipeWire  ·  1280 × 720") : qsTr("Local preview  ·  1280 × 720")
+                                  : backend.published ? qsTr("PipeWire  ·  1280 × 720") : ""
                         }
                     }
                 }
@@ -374,7 +395,7 @@ ApplicationWindow {
         anchors.fill: parent
         fillMode: Image.PreserveAspectFit
         cache: false
-        source: win.clean && backend.gallery ? "image://fondo/frame/" + backend.revision : ""
+        source: win.visible && win.clean && backend.gallery ? "image://fondo/frame/" + backend.revision : ""
         TapHandler { onDoubleTapped: win.clean = false }
     }
 
@@ -465,12 +486,12 @@ ApplicationWindow {
                             objectName: "resolution"
                             model: backend.resolutions
                             currentIndex: backend.resolution
-                            enabled: !backend.running
+                            enabled: !backend.capturing
                             onActivated: index => backend.selectResolution(index)
                         }
                     }
                     Label {
-                        visible: backend.running && backend.resolutions.length > 0
+                        visible: backend.capturing && backend.resolutions.length > 0
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         font.pixelSize: 12

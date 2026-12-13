@@ -45,8 +45,6 @@ double ratePenalty(const QCameraFormat &f) {
 }
 
 Backend::Backend(const QImage &demo, QObject *parent) : QObject(parent), sample(demo) {
-    rebuild(-1);
-    QTimer::singleShot(0, this, &Backend::discover);
     watchdog.setSingleShot(true);
     connect(&watchdog, &QTimer::timeout, this, [this] {
         stop(tr("No frames received. Check camera access or close other camera apps."));
@@ -94,13 +92,24 @@ Backend::~Backend() {
     }
 }
 
+// A tray-only launch needs only the virtual endpoint. Delay discovery,
+// GPU enumeration and scene generation until a reader or the UI needs them.
+void Backend::prepare() {
+    if (prepared) return;
+    prepared = true;
+    rebuild(-1);
+    discover();
+}
+
 void Backend::discover() {
     auto *job = new QFutureWatcher<QStringList>(this);
     connect(job, &QFutureWatcher<QStringList>::finished, this, [this,job] {
         engines = job->result();
         job->deleteLater();
         if (!active && engines.size() > 1) device = 1;
+        processorsReady = true;
         emit sourcesChanged();
+        startIfNeeded();
     });
     job->setFuture(QtConcurrent::run(&Segmenter::processors));
     if (!sample.isNull()) {
@@ -142,6 +151,7 @@ void Backend::refresh() {
     }
     updateFormats();
     emit sourcesChanged();
+    startIfNeeded();
 }
 
 void Backend::updateFormats() {
@@ -261,6 +271,7 @@ void Backend::rebuild(int index) {
         ++serial;
         emit galleryChanged();
         emit frameChanged();
+        startIfNeeded();
     });
     job->setFuture(QtConcurrent::run([index, seed] {
         QList<QImage> results;
@@ -315,9 +326,20 @@ void Backend::resetSession() {
     watchdog.start(12000);
 }
 
-void Backend::toggle() {
-    if (active) { stop(); return; }
-    if (selected < 0 || backgrounds.isEmpty()) return;
+void Backend::setDemand(bool needed) {
+    if (requested == needed) return;
+    requested = needed;
+    if (needed) {
+        prepare();
+        startIfNeeded();
+    } else {
+        releaseCapture();
+    }
+    emit statusChanged();
+}
+
+void Backend::startIfNeeded() {
+    if (active || !requested || selected < 0 || backgrounds.isEmpty() || !processorsReady) return;
     resetSession();
     active = true;
     message.clear();
@@ -342,12 +364,17 @@ void Backend::toggle() {
 }
 
 void Backend::stop(const QString &reason) {
+    requested = ready = false;
+    output.reset();
+    releaseCapture();
+    report(reason);
+}
+
+void Backend::releaseCapture() {
     active = false;
     session.reset();
     watchdog.stop();
     demoTimer.stop();
-    output.reset();
-    ready = false;
     if (source) source->stop();
     capture.reset();
     sink.reset();
@@ -358,7 +385,6 @@ void Backend::stop(const QString &reason) {
     clock.invalidate();
     ++serial;
     emit frameChanged();
-    report(reason);
 }
 
 void Backend::submit(const QVideoFrame &frame) {
@@ -426,25 +452,30 @@ void Backend::setMirror(bool enabled) {
     emit statusChanged();
 }
 
-void Backend::publish(bool enabled) {
-    output.reset();
-    ready = false;
-    if (enabled && live()) {
-        message.clear();
-        output = std::make_unique<VirtualCamera>();
-        connect(output.get(), &VirtualCamera::available, this, [this] {
-            if (output && sender() == output.get()) { ready = true; emit statusChanged(); }
-        }, Qt::QueuedConnection);
-        connect(output.get(), &VirtualCamera::failed, this, [this] {
-            if (output && sender() == output.get()) {
-                publish(false);
-                report(tr("Virtual camera stopped. Check the device and try again."));
-            }
-        }, Qt::QueuedConnection);
-        if (!output->start()) {
-            output.reset();
-            message = tr("Could not open the virtual camera. Check permissions and close other camera writers.");
-        } else output->push(composite);
+std::unique_ptr<VirtualCamera> Backend::createOutput() {
+    return std::make_unique<VirtualCamera>();
+}
+
+void Backend::toggle() {
+    if (running()) {
+        stop();
+        return;
+    }
+    message.clear();
+    output = createOutput();
+    connect(output.get(), &VirtualCamera::available, this, [this] {
+        if (output && sender() == output.get()) { ready = true; emit statusChanged(); }
+    }, Qt::QueuedConnection);
+    connect(output.get(), &VirtualCamera::demandChanged, this, [this](bool needed) {
+        if (output && sender() == output.get()) setDemand(needed);
+    }, Qt::QueuedConnection);
+    connect(output.get(), &VirtualCamera::failed, this, [this] {
+        if (output && sender() == output.get())
+            stop(tr("Virtual camera stopped. Check the device and try again."));
+    }, Qt::QueuedConnection);
+    if (!output->start()) {
+        stop(tr("Could not open the virtual camera. Check permissions and close other camera writers."));
+        return;
     }
     emit statusChanged();
 }

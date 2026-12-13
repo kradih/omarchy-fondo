@@ -31,10 +31,11 @@ class Backend : public QObject {
     Q_PROPERTY(int gallery READ gallery NOTIFY galleryChanged)
     Q_PROPERTY(int revision READ revision NOTIFY frameChanged)
     Q_PROPERTY(bool running READ running NOTIFY statusChanged)
+    Q_PROPERTY(bool capturing READ capturing NOTIFY statusChanged)
+    Q_PROPERTY(bool idle READ idle NOTIFY statusChanged)
     Q_PROPERTY(bool live READ live NOTIFY statusChanged)
     Q_PROPERTY(int fps READ fps NOTIFY statusChanged)
     Q_PROPERTY(bool mirror READ mirror NOTIFY statusChanged)
-    Q_PROPERTY(bool publishing READ publishing NOTIFY statusChanged)
     Q_PROPERTY(bool loopback READ loopback NOTIFY statusChanged)
     Q_PROPERTY(bool published READ published NOTIFY statusChanged)
     Q_PROPERTY(bool generating READ generating NOTIFY statusChanged)
@@ -58,11 +59,12 @@ public:
     int style() const { return scene; }
     int gallery() const { return generation; }
     int revision() const { return serial; }
-    bool running() const { return active; }
+    bool running() const { return bool(output); }
+    bool capturing() const { return active; }
+    bool idle() const { return ready && !requested; }
     bool live() const { return active && !composite.isNull(); }
     int fps() const { return rate; }
     bool mirror() const { return mirrored; }
-    bool publishing() const { return bool(output); }
     bool loopback() const { return output && output->usesLoopback(); }
     bool published() const { return ready; }
     bool generating() const { return busy; }
@@ -70,6 +72,7 @@ public:
     bool hasCustom() const;
     QImage image(const QString &id) const;
 
+    Q_INVOKABLE void prepare();
     Q_INVOKABLE void selectCamera(int index);
     Q_INVOKABLE void selectResolution(int index);
     Q_INVOKABLE void openControls();
@@ -83,9 +86,11 @@ public:
     Q_INVOKABLE void regenerate();
     Q_INVOKABLE void toggle();
     Q_INVOKABLE void setMirror(bool enabled);
-    Q_INVOKABLE void publish(bool enabled);
     Q_INVOKABLE void generate(const QString &prompt);
     Q_INVOKABLE void dismiss();
+
+    // Called by the virtual output, or by the standalone hardware check.
+    void setDemand(bool needed);
 
 signals:
     void controlsChanged();
@@ -94,11 +99,16 @@ signals:
     void galleryChanged();
     void frameChanged();
 
+protected:
+    virtual std::unique_ptr<VirtualCamera> createOutput();
+
 private:
     void resetSession();
     void discover();
     void refresh();
     void updateFormats();
+    void startIfNeeded();
+    void releaseCapture();
     void stop(const QString &reason = {});
     void submit(const QVideoFrame &frame);
     void show(const QImage &frame);
@@ -122,6 +132,7 @@ private:
     QString settingsError;
     int scene = 0, generation = 0, serial = 0, count = 0, rate = 0;
     bool processing = false, active = false, mirrored = false, ready = false, busy = false, rendering = false;
+    bool prepared = false, processorsReady = false, requested = false;
     QString message;
     QElapsedTimer clock;
     QTimer watchdog, demoTimer;

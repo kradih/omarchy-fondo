@@ -1,6 +1,10 @@
 <RCC>
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
+        <file>TrayPanel.qml</file>
+        <file>camera-off.svg</file>
+        <file>camera-idle.svg</file>
+        <file>camera-on.svg</file>
         <file alias="fondo.svg">../share/fondo.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
     </qresource>

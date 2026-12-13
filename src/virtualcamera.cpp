@@ -23,11 +23,17 @@ struct VirtualCamera::Output {
         if (loop) pw_thread_loop_destroy(loop);
     }
 
-    static void state(void *ptr, pw_stream_state, pw_stream_state current, const char *) {
+    static void state(void *ptr, pw_stream_state previous, pw_stream_state current, const char *) {
         auto &self = *static_cast<Output *>(ptr);
         if (current == PW_STREAM_STATE_PAUSED && !self.ready) {
             self.ready = true;
             emit self.owner->available();
+        }
+        if (current == PW_STREAM_STATE_STREAMING) {
+            emit self.owner->demandChanged(true);
+        } else if (previous == PW_STREAM_STATE_STREAMING) {
+            self.latest = {};
+            emit self.owner->demandChanged(false);
         }
         if (current == PW_STREAM_STATE_ERROR || (current == PW_STREAM_STATE_UNCONNECTED && self.ready))
             emit self.owner->failed();
@@ -108,7 +114,10 @@ struct VirtualCamera::Output {
     }
 };
 
-VirtualCamera::VirtualCamera(QObject *parent) : QObject(parent), out(std::make_unique<Output>(this)) {}
+VirtualCamera::VirtualCamera(QObject *parent) : QObject(parent), out(std::make_unique<Output>(this)) {
+    connect(&loopback, &Loopback::demandChanged, this, &VirtualCamera::demandChanged);
+    connect(&loopback, &Loopback::failed, this, &VirtualCamera::failed);
+}
 VirtualCamera::~VirtualCamera() = default;
 bool VirtualCamera::start() {
     switch (loopback.start()) {
@@ -132,8 +141,9 @@ void VirtualCamera::push(const QImage &frame) {
         return;
     // The callbacks run on the PipeWire loop. Share only the last composite.
     pw_thread_loop_lock(out->loop);
-    out->latest = frame;
-    if (pw_stream_get_state(out->stream, nullptr) == PW_STREAM_STATE_STREAMING)
+    if (pw_stream_get_state(out->stream, nullptr) == PW_STREAM_STATE_STREAMING) {
+        out->latest = frame;
         pw_stream_trigger_process(out->stream);
+    }
     pw_thread_loop_unlock(out->loop);
 }

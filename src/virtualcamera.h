@@ -9,12 +9,13 @@ class VirtualCamera : public QObject {
 public:
     explicit VirtualCamera(QObject *parent = nullptr);
     ~VirtualCamera() override;
-    bool start();
+    virtual bool start();
     bool usesLoopback() const { return loopback.active(); }
-    void push(const QImage &frame);
+    virtual void push(const QImage &frame);
 
 signals:
     void available();
+    void demandChanged(bool needed);
     void failed();
 
 private:

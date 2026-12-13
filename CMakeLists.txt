@@ -9,7 +9,8 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus Test Multimedia Concurrent)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Qml Quick QuickControls2 DBus Test Multimedia Concurrent)
+find_package(LayerShellQt 6.6 QUIET)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 find_library(YUV yuv REQUIRED)
@@ -23,8 +24,12 @@ list(REMOVE_ITEM fondo_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
 add_library(fondo_core STATIC ${fondo_sources})
 target_include_directories(fondo_core PUBLIC src)
 target_link_libraries(fondo_core PUBLIC
-  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus
+  Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus
   Qt6::Multimedia Qt6::Concurrent ort ncnn PkgConfig::PIPEWIRE ${YUV} ${TURBOJPEG})
+if(TARGET LayerShellQt::Interface)
+  target_link_libraries(fondo_core PRIVATE LayerShellQt::Interface)
+  target_compile_definitions(fondo_core PRIVATE HAVE_LAYER_SHELL)
+endif()
 qt_add_resources(fondo_core model PREFIX "/" FILES "${model}" "${CMAKE_BINARY_DIR}/gpu.param" "${base}.bin")
 target_compile_options(fondo_core PUBLIC -Wall -Wextra)
 

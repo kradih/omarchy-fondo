@@ -7,6 +7,7 @@
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
     Backend backend;
+    backend.prepare();
     if (!QTest::qWaitFor([&] { return backend.gallery() && backend.camera() >= 0; }, 8000)) {
         qCritical() << "No cameras detected";
         return 1;
@@ -27,7 +28,7 @@ int main(int argc, char **argv) {
             backend.openControls();
             if (backend.autoFrame() == follow || backend.controls().value("tracking").toBool() != follow) return 1;
             backend.closeControls();
-            if (!backend.controls().isEmpty() || backend.running()) return 1;
+            if (!backend.controls().isEmpty() || backend.capturing() || backend.running()) return 1;
             if (sizes.isEmpty()) continue;
             const int initial = backend.resolution();
             if (initial < 0 || initial >= sizes.size()) return 1;
@@ -42,7 +43,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     const auto processors = Segmenter::processors();
-    QTest::qWaitFor([&] { return processors == backend.processors(); }, 5000);
+    if (!QTest::qWaitFor([&] { return processors == backend.processors(); }, 5000)) return 1;
     const auto cameras = backend.cameras();
     bool success = true;
     for (int i=0; i<cameras.size(); ++i) {
@@ -50,13 +51,16 @@ int main(int argc, char **argv) {
         backend.selectProcessor(i % processors.size());
         const int before = backend.revision();
         qInfo() << "Opening" << cameras.at(i) << "using" << backend.processors().at(backend.processor());
-        backend.toggle();
-        QTest::qWaitFor([&] { return !backend.running() || (backend.fps() > 0 && backend.revision() >= before+20); }, 14000);
+        backend.setDemand(true);
+        const bool finished = QTest::qWaitFor([&] {
+            return (!backend.capturing() && !backend.notice().isEmpty())
+                || (backend.fps() > 0 && backend.revision() >= before+20);
+        }, 14000);
         const int frames = backend.revision()-before;
         const int fps = backend.fps();
-        const bool ok = backend.live() && frames >= 20 && !backend.publishing() && backend.notice().isEmpty();
+        const bool ok = finished && backend.live() && frames >= 20 && !backend.running() && backend.notice().isEmpty();
         qInfo() << (ok ? "PASS" : "FAIL") << frames << "frames," << fps << "fps" << backend.notice();
-        if (backend.running()) backend.toggle();
+        backend.setDemand(false);
         success &= ok;
     }
     return success ? 0 : 1;
