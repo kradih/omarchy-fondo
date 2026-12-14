@@ -791,6 +791,38 @@ private slots:
         const auto idleIcon = tray.icon().cacheKey();
         QVERIFY(offIcon != idleIcon);
         QVERIFY(tray.toolTip().contains("Idle"));
+
+        // With focus following the mouse, the window under the gap between
+        // the bar and the panel gets focus before the pointer reaches us.
+        QWindow desktop;
+        desktop.setGeometry(0, 0, 800, 600);
+        desktop.show();
+        QVERIFY(QTest::qWaitForWindowActive(&desktop));
+        panel->setPosition(400, 36);
+        auto crossGap = [&] {
+            QTest::mouseMove(&desktop, {700, 12});
+            tray.activated(QSystemTrayIcon::Trigger);
+            QVERIFY(QTest::qWaitForWindowActive(panel));
+            QTest::mouseMove(&desktop, {700, 32});
+            desktop.requestActivate();
+            QVERIFY(QTest::qWaitForWindowActive(&desktop));
+            QVERIFY(panel->isVisible());
+        };
+        crossGap();
+        QTest::mouseMove(panel, {16, 8});
+        panel->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(panel));
+        QTest::mouseMove(&desktop, {700, 12});
+        desktop.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&desktop));
+        QVERIFY(!panel->isVisible());
+
+        // A second tray click can still dismiss the panel mid-crossing.
+        crossGap();
+        tray.activated(QSystemTrayIcon::Trigger);
+        QVERIFY(!panel->isVisible());
+        desktop.hide();
+
         tray.activated(QSystemTrayIcon::Trigger);
         QVERIFY(QTest::qWaitForWindowExposed(panel));
         QVERIFY(!window->isVisible());

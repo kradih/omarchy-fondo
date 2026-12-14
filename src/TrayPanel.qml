@@ -21,8 +21,32 @@ Window {
     maximumWidth: minimumWidth
     minimumHeight: Math.ceil(content.implicitHeight + 24)
     maximumHeight: minimumHeight
-    onActiveChanged: if (!active) hide()
-    onVisibleChanged: if (visible) backend.prepare()
+
+    // Hyprland can focus the window underneath the gap on the way from
+    // the tray. Resume normal focus-out dismissal after the first entry.
+    property bool pointerEntered: false
+    onVisibleChanged: {
+        pointerEntered = false
+        dismiss.stop()
+        if (visible) backend.prepare()
+    }
+    onActiveChanged: {
+        if (active || !visible) dismiss.stop()
+        else if (pointerEntered) hide()
+        else dismiss.start()
+    }
+    HoverHandler {
+        onHoveredChanged: if (hovered) {
+            panel.pointerEntered = true
+            dismiss.stop()
+        }
+    }
+    // Don't leave the panel open if the pointer went elsewhere instead.
+    Timer {
+        id: dismiss
+        interval: 1500
+        onTriggered: panel.hide()
+    }
 
     readonly property color ink: theme.light ? "#202126" : "#f6f7fa"
     readonly property color muted: Qt.alpha(ink, 0.72)
