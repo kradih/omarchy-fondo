@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QActionGroup>
 #include <QMenu>
 #include <QSystemTrayIcon>
 
@@ -20,11 +21,16 @@ public slots:
 
 private:
     void togglePanel();
+    void refreshCameras();
 
     Backend &backend;
     QWindow &mainWindow;
     QWindow &panel;
     QMenu menu;
+    QMenu *cameraMenu;
+    QActionGroup cameraChoices{nullptr};
+    QAction noCamera;
+    QStringList cameraNames;
     QAction *capture, *open, *quit;
     const QIcon cameraOff{":/camera-off.svg"}, cameraIdle{":/camera-idle.svg"}, cameraOn{":/camera-on.svg"};
 };

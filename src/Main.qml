@@ -276,8 +276,8 @@ ApplicationWindow {
                             Heading { text: qsTr("Camera") }
                             Item { Layout.fillWidth: true }
                             Label {
-                                visible: backend.capturing && backend.cameras.length > 1
-                                text: qsTr("Stop to switch")
+                                visible: backend.hasReaders && backend.cameras.length > 1
+                                text: qsTr("In use")
                                 color: win.subtle
                                 font.pixelSize: 12
                             }
@@ -297,7 +297,8 @@ ApplicationWindow {
                             model: backend.cameras
                             currentIndex: backend.camera
                             displayText: count ? currentText : qsTr("No camera detected")
-                            enabled: count > 0 && !backend.capturing
+                            enabled: count > 0 && !backend.hasReaders
+                            onEnabledChanged: if (!enabled) popup.close()
                             onActivated: index => backend.selectCamera(index)
                         }
                         Heading { text: qsTr("Processor"); Layout.topMargin: 6 }

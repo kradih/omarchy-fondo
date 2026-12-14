@@ -10,9 +10,13 @@ The screenshot uses a [public domain NASA portrait of Eileen Collins](https://sc
 
 ## Quick start
 
-Launch **Fondo** from the app launcher or run `fondo`. It starts in the system tray with the virtual camera available. Click the camera icon to open the panel. You can change the background, mirror your image and turn on **Follow me** here.
+Launch **Fondo** from the app launcher or run `fondo`. It starts in the system tray with the virtual camera available. Click the tray icon, then click the camera name at the bottom of the preview to pick a webcam. You can also right-click the icon and choose **Camera**. Both menus and the full window share the same selection.
 
-![Fondo tray panel waiting for a video app](docs/tray.png)
+![Fondo tray panel showing the choice between Studio Display and Integrated Camera while idle](docs/tray.png)
+
+You can switch webcams while the tray shows **Idle** or **Camera off**. In **Idle**, the virtual camera stays available. Fondo starts capturing from the new webcam when an app requests video. A call or even a settings preview locks the selection until the last app disconnects.
+
+The panel also lets you change the background, mirror your image and turn on **Follow me**.
 
 | Tray icon | State | What happens |
 | --- | --- | --- |
@@ -20,7 +24,7 @@ Launch **Fondo** from the app launcher or run `fondo`. It starts in the system t
 | Green | Capturing | An app has requested video. The panel shows the live composite once the first frame arrives. |
 | Grey | Camera off | The virtual camera is stopped. Click **Start camera** to make it available again. |
 
-Right-click for **Start camera** or **Stop camera**, **Open Fondo** and **Quit**. Closing the window keeps the camera service in the tray. **Quit** shuts it down. If there is no system tray, Fondo opens the full window and exits when you close it.
+The right-click menu also offers **Start camera** or **Stop camera**, **Open Fondo** and **Quit**. Closing the window keeps the camera service in the tray. **Quit** shuts it down. If there is no system tray, Fondo opens the full window and exits when you close it.
 
 ### Set up your camera
 
@@ -29,7 +33,7 @@ Select **Open Fondo** for the full controls. Running `fondo` again reopens the e
 1. Choose a **Camera**. Fondo lists the video inputs available to Qt Multimedia, including built-in cameras and USB webcams.
 2. Choose a **Processor**. Select **CPU** or a specific **GPU**. Choose a **Quality** mode. You can change both while the camera is running.
 3. Pick **Peaks**, **Aurora**, **Dunes**, or **City**. Click **New variation** to generate another version of that scene.
-4. Choose the virtual camera in your video app. Its preview or call starts capture. Check your framing and the live frame rate in Fondo. When the last reader disconnects, Fondo releases the webcam and returns to **Idle**. You can switch cameras while idle.
+4. Choose the virtual camera in your video app. Its preview or call starts capture. Check your framing and the live frame rate in Fondo. When the last reader disconnects, Fondo releases the webcam and returns to **Idle**.
 
 ### Choose the quality
 
@@ -176,7 +180,7 @@ Fondo processes one frame at a time and skips new frames while busy to keep late
 
 ## Development
 
-`bin/test` builds the application and runs offscreen Qt tests. They cover reader connections and idle transitions, tray controls, scene generation, portrait movement across quality modes, simulated V4L2 controls, framing, mask preview, device switching, a simulated Fantasi response, shortcuts and the real QML window. The suite compares available hardware GPUs with CPU output. It never opens a physical camera.
+`bin/test` builds the application and runs offscreen Qt tests. They cover reader connections and idle transitions, switching cameras from the tray, locking the selection when a reader connects, scene generation, portrait movement across quality modes, simulated V4L2 controls, framing, mask preview, processor switching, a simulated Fantasi response, shortcuts and the real QML window. The suite compares available hardware GPUs with CPU output. It never opens a physical camera.
 
 To inspect the formats and supported controls without capturing images or writing hardware settings, use the read-only hardware check.
 

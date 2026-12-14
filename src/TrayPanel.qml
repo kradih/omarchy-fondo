@@ -29,6 +29,7 @@ Window {
         pointerEntered = false
         dismiss.stop()
         if (visible) backend.prepare()
+        else cameraChoice.popup.close()
     }
     onActiveChanged: {
         if (active || !visible) dismiss.stop()
@@ -54,8 +55,8 @@ Window {
     readonly property color surface: Qt.tint(theme.background, Qt.alpha(ink, theme.light ? 0.03 : 0.075))
     readonly property color blue: theme.light ? "#006bdd" : "#0876e6"
 
-    Shortcut { sequence: "Escape"; onActivated: panel.hide() }
-    Shortcut { sequence: "Space"; enabled: panel.captureAction.enabled; onActivated: panel.captureAction.trigger() }
+    Shortcut { sequence: "Escape"; enabled: !cameraChoice.popup.visible; onActivated: panel.hide() }
+    Shortcut { sequence: "Space"; enabled: panel.captureAction.enabled && !cameraChoice.popup.visible; onActivated: panel.captureAction.trigger() }
     Shortcut { sequence: "Q"; onActivated: Qt.quit() }
 
     component Glyph: Shape {
@@ -228,14 +229,75 @@ Window {
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     anchors.margins: 12
-                    Label {
+                    ComboBox {
+                        id: cameraChoice
+                        objectName: "trayCamera"
                         Layout.fillWidth: true
-                        text: backend.cameras[backend.camera] || qsTr("No camera detected")
-                        textFormat: Text.PlainText
+                        Layout.minimumWidth: 0
+                        implicitHeight: 32
+                        Accessible.name: qsTr("Camera")
+                        model: backend.cameras
+                        currentIndex: backend.camera
+                        displayText: count ? currentText : qsTr("No camera detected")
+                        enabled: count > 0 && !backend.hasReaders
+                        onEnabledChanged: if (!enabled) popup.close()
+                        onActivated: index => backend.selectCamera(index)
+                        hoverEnabled: true
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                        color: "white"
+                        leftPadding: mirrored ? 32 : 10
+                        rightPadding: mirrored ? 10 : 32
+                        background: Rectangle {
+                            radius: 8
+                            color: cameraChoice.hovered || cameraChoice.down ? "#c0000000" : "#80000000"
+                            border.color: cameraChoice.visualFocus ? "white" : "#60ffffff"
+                        }
+                        contentItem: Label {
+                            text: cameraChoice.displayText
+                            textFormat: Text.PlainText
+                            font: cameraChoice.font
+                            elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
+                            color: "white"
+                        }
+                        indicator: Glyph {
+                            x: cameraChoice.mirrored ? 6 : cameraChoice.width - width - 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            tint: "white"
+                            visible: cameraChoice.count > 0
+                            path: backend.hasReaders ? "M5 9H15V17H5ZM7 9V6a3 3 0 0 1 6 0V9" : "M5 8L10 13L15 8"
+                        }
+                        popup.y: -cameraChoice.popup.height - 4
+                        popup.background: Rectangle {
+                            radius: 10
+                            color: panel.surface
+                            border.color: Qt.alpha(panel.ink, 0.3)
+                        }
+                        delegate: ItemDelegate {
+                            id: option
+                            required property int index
+                            required property string modelData
+                            width: cameraChoice.width
+                            height: 36
+                            text: modelData
+                            leftInset: 5
+                            rightInset: 5
+                            horizontalPadding: 14
+                            highlighted: cameraChoice.highlightedIndex === index
+                            background: Rectangle {
+                                radius: 6
+                                color: option.highlighted ? panel.blue : "transparent"
+                            }
+                            contentItem: Label {
+                                text: option.text
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                verticalAlignment: Text.AlignVCenter
+                                color: option.highlighted ? "white" : panel.ink
+                                font.pixelSize: 13
+                                font.weight: cameraChoice.currentIndex === option.index ? Font.Bold : Font.Normal
+                            }
+                        }
                     }
                     Label {
                         visible: backend.live && backend.fps > 0

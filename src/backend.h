@@ -31,6 +31,7 @@ class Backend : public QObject {
     Q_PROPERTY(int gallery READ gallery NOTIFY galleryChanged)
     Q_PROPERTY(int revision READ revision NOTIFY frameChanged)
     Q_PROPERTY(bool running READ running NOTIFY statusChanged)
+    Q_PROPERTY(bool hasReaders READ hasReaders NOTIFY statusChanged)
     Q_PROPERTY(bool capturing READ capturing NOTIFY statusChanged)
     Q_PROPERTY(bool idle READ idle NOTIFY statusChanged)
     Q_PROPERTY(bool live READ live NOTIFY statusChanged)
@@ -45,7 +46,7 @@ class Backend : public QObject {
 public:
     explicit Backend(const QImage &sample = {}, QObject *parent = nullptr);
     ~Backend() override;
-    QStringList cameras() const { return names; }
+    virtual QStringList cameras() const { return names; }
     QStringList processors() const { return engines; }
     int camera() const { return selected; }
     int processor() const { return device; }
@@ -60,6 +61,7 @@ public:
     int gallery() const { return generation; }
     int revision() const { return serial; }
     bool running() const { return bool(output); }
+    bool hasReaders() const { return requested; }
     bool capturing() const { return active; }
     bool idle() const { return ready && !requested; }
     bool live() const { return active && !composite.isNull(); }
@@ -73,6 +75,7 @@ public:
     QImage image(const QString &id) const;
 
     Q_INVOKABLE void prepare();
+    void prepareCameras();
     Q_INVOKABLE void selectCamera(int index);
     Q_INVOKABLE void selectResolution(int index);
     Q_INVOKABLE void openControls();
@@ -104,7 +107,6 @@ protected:
 
 private:
     void resetSession();
-    void discover();
     void refresh();
     void updateFormats();
     void startIfNeeded();

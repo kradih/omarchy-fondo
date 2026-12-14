@@ -98,10 +98,6 @@ void Backend::prepare() {
     if (prepared) return;
     prepared = true;
     rebuild(-1);
-    discover();
-}
-
-void Backend::discover() {
     auto *job = new QFutureWatcher<QStringList>(this);
     connect(job, &QFutureWatcher<QStringList>::finished, this, [this,job] {
         engines = job->result();
@@ -112,6 +108,13 @@ void Backend::discover() {
         startIfNeeded();
     });
     job->setFuture(QtConcurrent::run(&Segmenter::processors));
+    prepareCameras();
+}
+
+// The tray context menu only needs the inputs. Keep its selection when a
+// reader or the panel later asks for the gallery and processors.
+void Backend::prepareCameras() {
+    if (devices || !names.isEmpty()) return;
     if (!sample.isNull()) {
         names = {tr("Demo portrait")};
         selected = 0;
@@ -296,7 +299,8 @@ void Backend::regenerate() {
 }
 
 void Backend::selectCamera(int index) {
-    if (active || index < 0 || index >= names.size()) return;
+    // A reader can be waiting for discovery or the first frame.
+    if (hasReaders() || index < 0 || index >= cameras().size() || index == selected) return;
     selected = index;
     updateFormats();
     dismiss();

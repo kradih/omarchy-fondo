@@ -757,6 +757,106 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
+    void traySwitchesCamerasWithoutRestarting() {
+        // Both inputs use the demo portrait without touching physical cameras.
+        struct TwoCameras : TestBackend {
+            bool usbConnected = true;
+            QStringList cameras() const override {
+                auto names = Backend::cameras();
+                if (usbConnected && !names.isEmpty()) names << "USB webcam";
+                return names;
+            }
+        } backend;
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.addImageProvider("fondo", new PreviewProvider(backend));
+        engine.setInitialProperties({{"trayAvailable", true}, {"visible", false}});
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto *panel = window->findChild<QQuickWindow *>("trayPanel");
+        QVERIFY(panel);
+        Tray tray(backend, *window, *panel);
+        auto *menu = tray.contextMenu()->actions().at(1)->menu();
+        auto *picker = item(panel->contentItem(), "trayCamera");
+        auto *editor = item(window->contentItem(), "camera");
+        QVERIFY(menu && picker && editor);
+        QVERIFY(!picker->isEnabled());
+        backend.toggle();
+        QTRY_VERIFY(backend.idle());
+        const auto output = backend.client;
+
+        // The context menu can be the first UI opened after login.
+        emit tray.contextMenu()->aboutToShow();
+        QCOMPARE(backend.gallery(), 0);
+        const auto choices = menu->actions();
+        QCOMPARE(choices.size(), 2);
+        QVERIFY(choices.first()->isChecked());
+        QCOMPARE(choices.last()->text(), "USB webcam");
+        choices.last()->trigger();
+        QCOMPARE(backend.camera(), 1);
+        QCOMPARE(picker->property("currentIndex").toInt(), 1);
+        QCOMPARE(editor->property("currentIndex").toInt(), 1);
+        QVERIFY(!window->isVisible() && !panel->isVisible());
+
+        // The first reader locks the input even before preparation completes.
+        backend.setDemand(true);
+        QVERIFY(!backend.capturing());
+        QVERIFY(!picker->isEnabled() && !editor->isEnabled() && !choices.first()->isEnabled());
+        backend.selectCamera(0);
+        QCOMPARE(backend.camera(), 1);
+        backend.setDemand(false);
+        tray.activated(QSystemTrayIcon::Trigger);
+        QVERIFY(QTest::qWaitForWindowActive(panel));
+        auto *popup = picker->property("popup").value<QObject *>();
+        QVERIFY(popup);
+        auto openPicker = [&] {
+            QTest::mouseClick(panel, Qt::LeftButton, Qt::NoModifier,
+                              picker->mapToScene(picker->boundingRect().center()).toPoint());
+            QTRY_VERIFY(popup->property("opened").toBool());
+        };
+        openPicker();
+        QTest::keyClick(panel, Qt::Key_Home);
+        QTest::keyClick(panel, Qt::Key_Return);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QCOMPARE(backend.camera(), 0);
+        QCOMPARE(editor->property("currentIndex").toInt(), 0);
+        QVERIFY(choices.first()->isChecked() && !choices.last()->isChecked());
+        QVERIFY(backend.client == output && backend.idle() && !backend.capturing());
+        QCOMPARE(output->frames, 0);
+
+        // A reader arriving with the list open must not allow a stale selection.
+        openPicker();
+        backend.selectProcessor(0);
+        emit output->demandChanged(true);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.live(), 12000);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QVERIFY(!picker->isEnabled() && !editor->isEnabled() && !choices.last()->isEnabled());
+        choices.last()->trigger();
+        backend.selectCamera(1);
+        QCOMPARE(backend.camera(), 0);
+        emit output->demandChanged(false);
+        QTRY_VERIFY(backend.idle());
+        QVERIFY(picker->isEnabled() && editor->isEnabled() && choices.last()->isEnabled());
+        choices.last()->trigger();
+        QCOMPARE(backend.camera(), 1);
+        QVERIFY(backend.client == output && backend.idle() && !backend.capturing());
+
+        backend.toggle();
+        choices.first()->trigger();
+        QCOMPARE(backend.camera(), 0);
+        QVERIFY(!backend.running());
+        backend.usbConnected = false;
+        emit backend.sourcesChanged();
+        QCOMPARE(menu->actions().size(), 1);
+        QVERIFY(menu->actions().first()->isChecked());
+        QCOMPARE(picker->property("count").toInt(), 1);
+    }
+
     void traySharesCameraSession() {
         QTemporaryDir dir;
         Theme theme(dir.path());
@@ -857,7 +957,7 @@ private slots:
         QCOMPARE(tray.icon().cacheKey(), offIcon);
         start->trigger();
         QVERIFY(backend.running());
-        actions.at(1)->trigger();
+        actions.at(2)->trigger();
         QVERIFY(QTest::qWaitForWindowExposed(window));
         QVERIFY(window->close());
         QVERIFY(backend.running());
